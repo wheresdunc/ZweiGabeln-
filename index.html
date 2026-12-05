@@ -67,6 +67,9 @@ input,select{width:100%;min-height:var(--tap);border:1px solid var(--line);borde
 .st{border:0;background:none;font-size:24px;line-height:1;padding:0;min-width:36px;min-height:40px;color:#D9CBBB}
 span.st{font-size:18px;min-width:26px;min-height:0;text-align:center}
 .st.on{color:var(--polaroid)}
+.badge.match{background:var(--heart);color:#fff}
+.btn.ghost.on{background:var(--heart-soft);color:var(--heart);border-color:var(--heart)}
+.sec{font:700 var(--fs-h2) var(--font-display);color:var(--bistro);margin:20px 0 10px}
 </style>
 </head>
 <body>
@@ -82,7 +85,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const TYPES = {restaurant:['🍽️','Restaurant'], cafe:['☕','Café'], bar:['🍸','Bar'], lieferdienst:['🛵','Lieferdienst']};
 const NAMES = {duncan:'Duncan', alina:'Alina'};
 const TABS = [['heute','🏠','Heute'],['ausw','🍽️','Auswärts'],['koch','📸','Selbstgekocht'],['rez','📖','Rezepte']];
-let me = null, spots = [], cats = [], ratings = [], dishes = [], filter = 'all', tab = 'ausw', loaded = false, openId = null;
+let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], filter = 'all', tab = 'ausw', loaded = false, openId = null;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -94,20 +97,21 @@ function setMe(p){ try { localStorage.setItem('zg_person', p); } catch(e){} me =
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3500); }
 
 async function load(){
-  const [a, b, c, d] = await Promise.all([
+  const [a, b, c, d, e] = await Promise.all([
     sb.from('spots').select('*').order('created_at', {ascending:false}),
     sb.from('categories').select('*').eq('scope', 'spot_rating').order('sort').order('created_at'),
     sb.from('ratings').select('*'),
-    sb.from('dishes').select('*').order('created_at')]);
-  const bad = [a, b, c, d].find(x => x.error);
+    sb.from('dishes').select('*').order('created_at'),
+    sb.from('votes').select('*')]);
+  const bad = [a, b, c, d, e].find(x => x.error);
   if (bad) { toast('Laden hat nicht geklappt: ' + bad.error.message); return; }
-  spots = a.data; cats = b.data; ratings = c.data; dishes = d.data; loaded = true; render();
+  spots = a.data; cats = b.data; ratings = c.data; dishes = d.data; votes = e.data; loaded = true; render();
 }
 let lt;
 const reload = () => { clearTimeout(lt); lt = setTimeout(load, 150); };
 function listen(){
   let ch = sb.channel('zg-live');
-  ['spots', 'categories', 'ratings', 'dishes'].forEach(t => { ch = ch.on('postgres_changes', {event:'*', schema:'public', table:t}, reload); });
+  ['spots', 'categories', 'ratings', 'dishes', 'votes'].forEach(t => { ch = ch.on('postgres_changes', {event:'*', schema:'public', table:t}, reload); });
   ch.subscribe();
 }
 
@@ -144,6 +148,37 @@ async function rate(spec){
 }
 
 /* ---------- Ansichten ---------- */
+const OTHER = {duncan:'alina', alina:'duncan'};
+const votedBy = (s, p) => votes.some(v => v.spot_id === s.id && v.person === p);
+const isMatch = s => s.status === 'wishlist' && votedBy(s, 'duncan') && votedBy(s, 'alina');
+const matchBadge = s => isMatch(s) ? '<span class="badge match">Match! 💞</span>'
+  : (s.status === 'wishlist' && votedBy(s, OTHER[me])) ? `<span class="badge">${NAMES[OTHER[me]]} will hin</span>` : '';
+const voteBtn = s => `<button class="btn small ghost ${votedBy(s, me) ? 'on' : ''}" data-vote="${s.id}">${votedBy(s, me) ? '♥' : '♡'} Will ich hin</button>`;
+async function vote(id){
+  const s = spots.find(x => x.id === id);
+  const {error} = votedBy(s, me)
+    ? await sb.from('votes').delete().eq('spot_id', id).eq('person', me)
+    : await sb.from('votes').insert({spot_id:id, person:me});
+  if (error) toast('Das hat nicht geklappt: ' + error.message); else load();
+}
+let pick = null;
+function surprise(){
+  const m = spots.filter(isMatch), pool = m.length ? m : spots.filter(s => s.status === 'wishlist');
+  if (!pool.length) { toast('Legt zuerst Spots auf die Wunschliste.'); return; }
+  pick = pool[Math.floor(Math.random() * pool.length)].id; render();
+}
+function renderHeute(){
+  if (!loaded) return '<div class="empty">Lädt …</div>';
+  const matches = spots.filter(isMatch), ps = pick && spots.find(s => s.id === pick);
+  const fresh = spots.filter(s => s.status === 'tested' && !RT('spot_id', s.id).some(r => r.person === me))
+    .sort((a, b) => new Date(b.tested_at || 0) - new Date(a.tested_at || 0)).slice(0, 5);
+  return `<button class="btn" id="surprise" style="width:100%">🎲 Überrasch uns</button>
+    ${ps ? `<div class="sec">Heute geht es zu …</div>${spotCard(ps)}` : ''}
+    <div class="sec">Match! Da wollen wir beide hin</div>
+    ${matches.length ? matches.map(spotCard).join('') : '<p class="meta">Noch kein Match. Tippt in der Wunschliste auf „Will ich hin“.</p>'}
+    ${fresh.length ? `<div class="sec">Neu getestet – jetzt bewerten!</div>${fresh.map(spotCard).join('')}` : ''}`;
+}
+
 function spotCard(s){
   const [ico, label] = TYPES[s.type] || TYPES.restaurant;
   const place = [s.address, s.city].filter(Boolean).join(', ');
@@ -151,11 +186,11 @@ function spotCard(s){
   return `<div class="card" data-open="${s.id}"><h2>${ico} ${esc(s.name)}</h2>
     <div class="meta">${label}${place ? ' · ' + esc(place) : ''}</div>
     <span class="badge">${s.status === 'tested' ? 'Getestet' : 'Wunschliste'}</span>${sc != null ? `<span class="badge">❤ ${fmt(sc)}</span>` : ''}
-    ${s.status === 'wishlist' ? `<div class="row"><button class="btn small" data-test="${s.id}">Als getestet markieren</button></div>` : ''}</div>`;
+    ${s.status === 'wishlist' ? `${matchBadge(s)}<div class="row">${voteBtn(s)}<button class="btn small ghost" data-test="${s.id}">Als getestet markieren</button></div>` : ''}</div>`;
 }
 function renderAusw(){
   const f = [['all','Alle'],['wishlist','Wunschliste'],['tested','Getestet']];
-  const list = spots.filter(s => filter === 'all' || s.status === filter);
+  const list = spots.filter(s => filter === 'all' || s.status === filter).sort((a, b) => isMatch(b) - isMatch(a));
   const body = !loaded ? '<div class="empty">Lädt …</div>'
     : !list.length ? '<div class="empty"><b>Noch nichts hier</b>Tippe auf das Plus und legt euren ersten Spot an.</div>'
     : list.map(spotCard).join('');
@@ -177,7 +212,7 @@ function renderDetail(s){
   const ds = dishes.filter(x => x.spot_id === s.id);
   const top = `<div class="orn">✦ ✦ ✦</div><h2>${esc(s.name)}</h2><div class="meta">${ico} ${label}${place ? ' · ' + esc(place) : ''}</div><div class="orn">— Speisekarte —</div>`;
   const inner = !tested
-    ? `<p class="meta">Bewerten und Gerichte eintragen geht nach dem Besuch.</p><button class="btn small" data-test="${s.id}">Als getestet markieren</button>`
+    ? `<p class="meta">Bewerten und Gerichte eintragen geht nach dem Besuch.</p>${matchBadge(s)}<div class="row" style="justify-content:center">${voteBtn(s)}<button class="btn small" data-test="${s.id}">Als getestet markieren</button></div>`
     : `<div class="score"><b>${fmt(avg(rs))}</b> Couple-Score<div class="meta">Duncan ${fmt(avg(rs.filter(r => r.person === 'duncan')))} · Alina ${fmt(avg(rs.filter(r => r.person === 'alina')))}</div></div>
        <h3>Unsere Bewertung</h3>${ratingGrid('spot_id', s.id, cats)}<button class="btn small ghost" id="addcat">+ Eigene Kategorie</button>
        <h3>Auf der Karte</h3>${ds.length ? ds.map(d => dishHtml(d, dc)).join('') : '<p class="meta">Noch keine Gerichte.</p>'}
@@ -194,7 +229,7 @@ function render(){
   const head = `<div class="top"><img src="logo.svg" alt=""><h1>Zwei Gabeln</h1><button class="chip" id="switch">${esc(NAMES[me])}</button></div>`;
   const body = s ? renderDetail(s)
     : head + (tab === 'ausw' ? renderAusw()
-    : tab === 'heute' ? soon('Heute', 'Matches und „Überrasch uns“ kommen bald.')
+    : tab === 'heute' ? renderHeute()
     : tab === 'koch' ? soon('Selbstgekocht', 'Dieser Bereich folgt als Nächstes.')
     : soon('Rezepte', 'Das Rezeptbuch kommt danach.'));
   $('app').innerHTML = body + `<nav>${TABS.map(([k, i, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}"><span>${i}</span>${l}</button>`).join('')}</nav>`;
@@ -203,6 +238,7 @@ function render(){
   on('[data-f]', el => { filter = el.dataset.f; render(); });
   on('[data-open]', (el, e) => { if (e.target.closest('button')) return; openId = el.dataset.open; window.scrollTo(0, 0); render(); });
   on('[data-test]', el => markTested(el.dataset.test));
+  on('[data-vote]', el => vote(el.dataset.vote)); on('#surprise', surprise);
   on('[data-del]', el => delSpot(el.dataset.del));
   on('[data-rate]', el => rate(el.dataset.rate));
   on('[data-deldish]', el => delDish(el.dataset.deldish));
