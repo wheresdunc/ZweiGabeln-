@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zwei Gabeln</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zwei Gabeln">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#FAF7F2">
+<link rel="stylesheet" href="design-tokens.css">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-body)/1.45 var(--font-body)}
+body{padding:calc(var(--safe-top) + 8px) 16px calc(var(--safe-bottom) + 84px)}
+h1,h2{font-family:var(--font-display);margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.top{display:flex;align-items:center;gap:10px;padding:6px 0 14px}
+.top img{width:40px;height:40px}
+.top h1{font-size:var(--fs-title);flex:1}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 12px;min-height:36px;font-size:var(--fs-small)}
+.chip.on{background:var(--bistro);border-color:var(--bistro);color:#fff}
+.filters{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px}
+.card{background:var(--bistro-bg);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card h2{font-size:var(--fs-h2);color:var(--bistro)}
+.meta{color:var(--muted);font-size:var(--fs-small);margin-top:2px}
+.badge{display:inline-block;font-size:var(--fs-small);padding:2px 10px;border-radius:99px;background:var(--heart-soft);color:var(--heart);margin-top:8px}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.btn{min-height:var(--tap);padding:0 18px;border-radius:var(--radius-sm);border:0;background:var(--heart);color:#fff;font-weight:700}
+.btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.btn.small{min-height:40px;padding:0 14px;font-size:var(--fs-small)}
+.empty{text-align:center;color:var(--muted);padding:48px 12px}
+.empty b{display:block;font:700 var(--fs-h2) var(--font-display);color:var(--ink);margin-bottom:6px}
+.fab{position:fixed;right:18px;bottom:calc(var(--safe-bottom) + 78px);width:58px;height:58px;border-radius:50%;border:0;background:var(--heart);color:#fff;font-size:30px;box-shadow:var(--shadow)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--surface);border-top:1px solid var(--line);padding:6px 6px calc(var(--safe-bottom) + 6px)}
+nav button{flex:1;border:0;background:none;min-height:var(--tap);font-size:11px;color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav button span{font-size:22px}
+nav button.on{color:var(--heart);font-weight:700}
+dialog{border:0;border-radius:var(--radius) var(--radius) 0 0;padding:20px 18px calc(var(--safe-bottom) + 20px);width:100%;max-width:520px;margin:auto auto 0;background:var(--surface);color:var(--ink)}
+dialog::backdrop{background:rgba(58,47,54,.45)}
+label{display:block;font-size:var(--fs-small);color:var(--muted);margin:12px 0 4px}
+input,select{width:100%;min-height:var(--tap);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 12px;background:var(--bg)}
+.who{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+.who img{width:120px}
+.who .btn{width:100%;max-width:280px;font-size:1.2rem}
+#toast{position:fixed;left:16px;right:16px;top:calc(var(--safe-top) + 10px);background:var(--ink);color:var(--bg);padding:12px 14px;border-radius:var(--radius-sm);display:none;z-index:9}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<dialog id="sheet"></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL = 'https://vkbyunlufrkpjcvrxtdo.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_QdzQzVirCKLe3PvHhT-6Lg_T6JrevwQ';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const TYPES = {restaurant:['🍽️','Restaurant'], cafe:['☕','Café'], bar:['🍸','Bar'], lieferdienst:['🛵','Lieferdienst']};
+const NAMES = {duncan:'Duncan', alina:'Alina'};
+const TABS = [['heute','🏠','Heute'],['ausw','🍽️','Auswärts'],['koch','📸','Selbstgekocht'],['rez','📖','Rezepte']];
+let me = null, spots = [], filter = 'all', tab = 'ausw', loaded = false;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function getMe(){ try { return localStorage.getItem('zg_person'); } catch(e){ return null; } }
+function setMe(p){ try { localStorage.setItem('zg_person', p); } catch(e){} me = p; }
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(()=>t.style.display='none',3500); }
+
+async function load(){
+  const {data, error} = await sb.from('spots').select('*').order('created_at', {ascending:false});
+  if (error) { toast('Laden hat nicht geklappt: ' + error.message); return; }
+  spots = data; loaded = true; render();
+}
+function listen(){
+  sb.channel('spots-live').on('postgres_changes', {event:'*', schema:'public', table:'spots'}, load).subscribe();
+}
+
+function renderWho(){
+  $('app').innerHTML = `<div class="who"><img src="logo.svg" alt="">
+    <h1>Zwei Gabeln</h1><p class="meta">Wer bist du?</p>
+    <button class="btn" data-who="duncan">Duncan</button>
+    <button class="btn" data-who="alina">Alina</button></div>`;
+  document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { setMe(b.dataset.who); start(); });
+}
+
+function spotCard(s){
+  const [ico, label] = TYPES[s.type] || TYPES.restaurant;
+  const place = [s.address, s.city].filter(Boolean).join(', ');
+  return `<div class="card"><h2>${ico} ${esc(s.name)}</h2>
+    <div class="meta">${label}${place ? ' · ' + esc(place) : ''}</div>
+    <span class="badge">${s.status === 'tested' ? 'Getestet' : 'Wunschliste'}</span>
+    <div class="row">
+      ${s.status === 'wishlist' ? `<button class="btn small" data-test="${s.id}">Als getestet markieren</button>` : ''}
+      <button class="btn small ghost" data-del="${s.id}">Löschen</button>
+    </div></div>`;
+}
+
+function renderAusw(){
+  const f = [['all','Alle'],['wishlist','Wunschliste'],['tested','Getestet']];
+  const list = spots.filter(s => filter === 'all' || s.status === filter);
+  let body;
+  if (!loaded) body = '<div class="empty">Lädt …</div>';
+  else if (!list.length) body = `<div class="empty"><b>Noch nichts hier</b>Tippe auf das Plus und legt euren ersten Spot an.</div>`;
+  else body = list.map(spotCard).join('');
+  return `<div class="filters">${f.map(([k,l]) => `<button class="chip ${filter===k?'on':''}" data-f="${k}">${l}</button>`).join('')}</div>${body}
+    <button class="fab" id="add" aria-label="Spot hinzufügen">+</button>`;
+}
+
+function renderSoon(title, text){
+  return `<div class="empty"><b>${title}</b>${text}</div>`;
+}
+
+function render(){
+  const body = tab === 'ausw' ? renderAusw()
+    : tab === 'heute' ? renderSoon('Heute', 'Matches und „Überrasch uns“ kommen bald.')
+    : tab === 'koch' ? renderSoon('Selbstgekocht', 'Dieser Bereich folgt als Nächstes.')
+    : renderSoon('Rezepte', 'Das Rezeptbuch kommt danach.');
+  $('app').innerHTML = `<div class="top"><img src="logo.svg" alt=""><h1>Zwei Gabeln</h1>
+    <button class="chip" id="switch">${esc(NAMES[me])}</button></div>${body}
+    <nav>${TABS.map(([k,i,l]) => `<button class="${tab===k?'on':''}" data-tab="${k}"><span>${i}</span>${l}</button>`).join('')}</nav>`;
+  $('switch').onclick = () => { if (confirm('Person wechseln?')) renderWho(); };
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
+  document.querySelectorAll('[data-test]').forEach(b => b.onclick = () => markTested(b.dataset.test));
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => delSpot(b.dataset.del));
+  if ($('add')) $('add').onclick = openForm;
+}
+
+function openForm(){
+  $('sheet').innerHTML = `<h2>Neuer Spot</h2>
+    <label for="f-name">Name</label><input id="f-name" maxlength="120" autocomplete="off">
+    <label for="f-type">Art</label><select id="f-type">${Object.entries(TYPES).map(([k,[i,l]]) => `<option value="${k}">${i} ${l}</option>`).join('')}</select>
+    <label for="f-addr">Adresse (optional)</label><input id="f-addr" autocomplete="off">
+    <label for="f-city">Stadt (optional)</label><input id="f-city" autocomplete="off">
+    <label for="f-status">Status</label><select id="f-status"><option value="wishlist">Wunschliste (da wollen wir hin)</option><option value="tested">Schon getestet</option></select>
+    <div class="row"><button class="btn" id="f-save">Speichern</button><button class="btn ghost" id="f-cancel">Abbrechen</button></div>`;
+  $('sheet').showModal();
+  $('f-cancel').onclick = () => $('sheet').close();
+  $('f-save').onclick = saveSpot;
+}
+
+async function saveSpot(){
+  const name = $('f-name').value.trim();
+  if (!name) { toast('Bitte einen Namen eingeben.'); return; }
+  const status = $('f-status').value;
+  const row = {name, type:$('f-type').value, address:$('f-addr').value.trim() || null, city:$('f-city').value.trim() || null,
+    status, created_by:me, tested_at: status === 'tested' ? new Date().toISOString() : null};
+  $('f-save').disabled = true;
+  const {error} = await sb.from('spots').insert(row);
+  if (error) { toast('Speichern hat nicht geklappt: ' + error.message); $('f-save').disabled = false; return; }
+  $('sheet').close(); await load();
+}
+async function markTested(id){
+  const {error} = await sb.from('spots').update({status:'tested', tested_at:new Date().toISOString()}).eq('id', id);
+  if (error) toast('Das hat nicht geklappt: ' + error.message); else load();
+}
+async function delSpot(id){
+  if (!confirm('Diesen Spot wirklich löschen?')) return;
+  const {error} = await sb.from('spots').delete().eq('id', id);
+  if (error) toast('Löschen hat nicht geklappt: ' + error.message); else load();
+}
+
+function start(){ render(); load(); if (!start.done) { listen(); start.done = true; } }
+me = getMe();
+if (me === 'duncan' || me === 'alina') start(); else renderWho();
+</script>
+</body>
+</html>

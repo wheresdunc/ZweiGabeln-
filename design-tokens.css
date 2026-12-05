@@ -1,0 +1,47 @@
+/* Zwei Gabeln: Design-Tokens (Design Upgrade) */
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=DM+Sans:wght@400;500;700&family=Caveat:wght@600&display=swap');
+
+:root {
+  /* Grundfarben (gemeinsam) */
+  --bg:        #FAF7F2;  /* warmes Papier */
+  --surface:   #FFFFFF;
+  --ink:       #3A2F36;  /* Tinte, nie reines Schwarz */
+  --muted:     #7B6F76;
+  --line:      #EADFD3;
+  --heart:     #C93A52;  /* Herz-Akzent, Buttons, Match! */
+  --heart-soft:#F7DDE1;
+
+  /* Drei Stimmungen */
+  --bistro:    #7E2A36;  /* Auswärts: Bordeaux */
+  --bistro-bg: #F6EEDF;  /* Speisekarten-Papier */
+  --polaroid:  #E2A83B;  /* Selbstgekocht: Senf */
+  --polaroid-bg:#FFFDF8;
+  --kitchen:   #4F7F6D;  /* Rezepte: Salbei */
+  --kitchen-bg:#F1F5F1;
+
+  /* Typografie */
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-body:    'DM Sans', -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-hand:    'Caveat', 'Bradley Hand', cursive;
+
+  --fs-title: 1.75rem;  --fs-h2: 1.25rem;
+  --fs-body: 1rem;      --fs-small: .8125rem;
+  --fs-kitchen: 1.375rem; /* Koch-Modus: große Schrift */
+
+  /* Form */
+  --radius: 18px; --radius-sm: 12px;
+  --shadow: 0 6px 20px rgba(58,47,54,.08);
+  --tap: 48px; /* Mindestgröße für Tippflächen */
+
+  /* Handy: Sicherheitsabstände */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#1F1A1E; --surface:#2A2429; --ink:#F4ECE6; --muted:#B3A6AD; --line:#3B3238;
+    --heart:#EE6A80; --heart-soft:#4A2A31;
+    --bistro:#E7A0A9; --bistro-bg:#2D2427; --polaroid-bg:#2A2429; --kitchen-bg:#222926;
+  }
+}
