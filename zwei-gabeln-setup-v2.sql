@@ -27,7 +27,7 @@ create table if not exists public.categories (
 );
 
 insert into public.categories (scope, name, sort) values
-  ('spot_rating',   'Kater-Tauglichkeit', 1),
+  ('spot_rating',   'Service & Freundlichkeit', 1),
   ('spot_rating',   'Preis-Leistung',     2),
   ('spot_rating',   'Vibe',               3),
   ('spot_rating',   'Geschmack',          4),
@@ -39,8 +39,8 @@ insert into public.categories (scope, name, sort) values
   ('recipe', 'Reis',             2),
   ('recipe', 'Schnell & Einfach',3),
   ('recipe', 'Dessert',          4),
-  ('recipe', 'Fleisch',          5),
-  ('recipe', 'Vegetarisch',      6),
+  ('recipe', 'Kartoffeln',       5),
+  ('recipe', 'Suppen & Eintöpfe', 6),
   ('recipe', 'Backen',           7)
 on conflict (scope, name) do nothing;
 

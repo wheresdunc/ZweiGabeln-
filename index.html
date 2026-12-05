@@ -69,6 +69,16 @@ span.st{font-size:18px;min-width:26px;min-height:0;text-align:center}
 .st.on{color:var(--polaroid)}
 .badge.match{background:var(--heart);color:#fff}
 .btn.ghost.on{background:var(--heart-soft);color:var(--heart);border-color:var(--heart)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pol{background:var(--polaroid-bg);padding:8px 8px 12px;border-radius:4px;box-shadow:var(--shadow);transform:rotate(-1.2deg);cursor:pointer}
+.pol:nth-child(even){transform:rotate(1.2deg)}
+.pol img,.pol .ph{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--line)}
+.pol .ph{display:flex;align-items:center;justify-content:center;font-size:42px}
+.cap{font:600 1.3rem/1.15 var(--font-hand);text-align:center;margin-top:8px;color:var(--ink)}
+.pol.big{transform:none;padding:12px 12px 16px;cursor:default}.pol.big .cap{font-size:2rem}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.th{position:relative}.th img{width:72px;height:72px;object-fit:cover;border-radius:8px;display:block;cursor:pointer}
+.th button{position:absolute;top:-6px;right:-6px;width:26px;height:26px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);padding:0}
 .sec{font:700 var(--fs-h2) var(--font-display);color:var(--bistro);margin:20px 0 10px}
 </style>
 </head>
@@ -85,7 +95,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const TYPES = {restaurant:['🍽️','Restaurant'], cafe:['☕','Café'], bar:['🍸','Bar'], lieferdienst:['🛵','Lieferdienst']};
 const NAMES = {duncan:'Duncan', alina:'Alina'};
 const TABS = [['heute','🏠','Heute'],['ausw','🍽️','Auswärts'],['koch','📸','Selbstgekocht'],['rez','📖','Rezepte']];
-let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], filter = 'all', tab = 'ausw', loaded = false, openId = null;
+let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], cooked = [], ccats = [], openCook = null, filter = 'all', tab = 'ausw', loaded = false, openId = null;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -97,21 +107,22 @@ function setMe(p){ try { localStorage.setItem('zg_person', p); } catch(e){} me =
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3500); }
 
 async function load(){
-  const [a, b, c, d, e] = await Promise.all([
+  const [a, b, c, d, e, f] = await Promise.all([
     sb.from('spots').select('*').order('created_at', {ascending:false}),
-    sb.from('categories').select('*').eq('scope', 'spot_rating').order('sort').order('created_at'),
+    sb.from('categories').select('*').order('sort').order('created_at'),
     sb.from('ratings').select('*'),
     sb.from('dishes').select('*').order('created_at'),
-    sb.from('votes').select('*')]);
-  const bad = [a, b, c, d, e].find(x => x.error);
+    sb.from('votes').select('*'),
+    sb.from('cooked').select('*').order('cooked_on', {ascending:false}).order('created_at', {ascending:false})]);
+  const bad = [a, b, c, d, e, f].find(x => x.error);
   if (bad) { toast('Laden hat nicht geklappt: ' + bad.error.message); return; }
-  spots = a.data; cats = b.data; ratings = c.data; dishes = d.data; votes = e.data; loaded = true; render();
+  spots = a.data; cats = b.data.filter(x => x.scope === 'spot_rating'); ccats = b.data.filter(x => x.scope === 'cooked_rating'); cooked = f.data; ratings = c.data; dishes = d.data; votes = e.data; loaded = true; render();
 }
 let lt;
 const reload = () => { clearTimeout(lt); lt = setTimeout(load, 150); };
 function listen(){
   let ch = sb.channel('zg-live');
-  ['spots', 'categories', 'ratings', 'dishes', 'votes'].forEach(t => { ch = ch.on('postgres_changes', {event:'*', schema:'public', table:t}, reload); });
+  ['spots', 'categories', 'ratings', 'dishes', 'votes', 'cooked'].forEach(t => { ch = ch.on('postgres_changes', {event:'*', schema:'public', table:t}, reload); });
   ch.subscribe();
 }
 
@@ -147,6 +158,95 @@ async function rate(spec){
   if (res.error) toast('Bewerten hat nicht geklappt: ' + res.error.message); else load();
 }
 
+/* ---------- Fotos ---------- */
+const maxPhotos = t => t === 'dishes' ? 3 : 5;
+function shrink(file){
+  return new Promise((res, rej) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1200 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      c.toBlob(b => b ? res(b) : rej(new Error('Verkleinern fehlgeschlagen')), 'image/jpeg', .8);
+    };
+    img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Bild konnte nicht gelesen werden')); };
+    img.src = u;
+  });
+}
+const rowOf = (t, id) => (t === 'dishes' ? dishes : cooked).find(x => x.id === id);
+const thumbs = (t, row) => `<div class="thumbs">${row.photos.map((u, i) => `<div class="th"><img src="${esc(u)}" alt="" loading="lazy" data-view="${esc(u)}"><button data-rmphoto="${t}|${row.id}|${i}" aria-label="Foto löschen">×</button></div>`).join('')}${row.photos.length < maxPhotos(t) ? `<label class="btn small ghost">📷 Foto<input type="file" accept="image/*" multiple hidden data-photo="${t}|${row.id}"></label>` : ''}</div>`;
+function view(url){
+  $('sheet').innerHTML = `<img src="${esc(url)}" alt="" style="width:100%;border-radius:12px"><div class="row"><button class="btn ghost" id="s-cancel">Schließen</button></div>`;
+  $('sheet').showModal(); $('s-cancel').onclick = () => $('sheet').close();
+}
+async function addPhotos(inp){
+  const [t, id] = inp.dataset.photo.split('|'), row = rowOf(t, id);
+  if (!row) return;
+  const files = [...inp.files].slice(0, maxPhotos(t) - row.photos.length);
+  if (!files.length) { toast('Mehr als ' + maxPhotos(t) + ' Fotos gehen hier nicht.'); return; }
+  toast('Foto wird hochgeladen …');
+  const urls = [];
+  for (const f of files) {
+    try {
+      const path = `${t}/${id}/${crypto.randomUUID()}.jpg`;
+      const {error} = await sb.storage.from('photos').upload(path, await shrink(f), {contentType:'image/jpeg'});
+      if (error) throw error;
+      urls.push(sb.storage.from('photos').getPublicUrl(path).data.publicUrl);
+    } catch (err) { toast('Foto hat nicht geklappt: ' + (err.message || err)); }
+  }
+  if (!urls.length) return;
+  const {error} = await sb.from(t).update({photos:[...row.photos, ...urls]}).eq('id', id);
+  if (error) toast('Speichern hat nicht geklappt: ' + error.message); else { $('toast').style.display = 'none'; load(); }
+}
+async function rmPhoto(spec){
+  const [t, id, i] = spec.split('|'), row = rowOf(t, id);
+  if (!row || !confirm('Dieses Foto löschen?')) return;
+  const url = row.photos[+i];
+  const {error} = await sb.from(t).update({photos:row.photos.filter((_, k) => k !== +i)}).eq('id', id);
+  if (error) { toast('Löschen hat nicht geklappt: ' + error.message); return; }
+  const m = url.split('/photos/')[1]; if (m) sb.storage.from('photos').remove([decodeURIComponent(m)]);
+  load();
+}
+
+/* ---------- Selbstgekocht ---------- */
+const polCard = c => `<div class="pol" data-cook="${c.id}">${c.photos[0] ? `<img src="${esc(c.photos[0])}" alt="" loading="lazy">` : '<div class="ph">🍳</div>'}<div class="cap">${esc(c.name)}</div></div>`;
+function renderKoch(){
+  if (!loaded) return '<div class="empty">Lädt …</div>';
+  return (cooked.length ? `<div class="grid">${cooked.map(polCard).join('')}</div>`
+    : '<div class="empty"><b>Noch nichts gekocht</b>Tippe auf das Plus und haltet euer erstes Gericht fest.</div>')
+    + '<button class="fab" id="addcook" aria-label="Gericht hinzufügen">+</button>';
+}
+function renderCook(c){
+  const rs = RT('cooked_id', c.id), by = {duncan:'Duncan', alina:'Alina', zusammen:'Zusammen'}[c.cooked_by];
+  const d = new Date(c.cooked_on + 'T12:00:00').toLocaleDateString('de-DE', {day:'numeric', month:'long', year:'numeric'});
+  return `<div class="top"><button class="chip" id="back">‹ Zurück</button></div>
+    <div class="pol big">${c.photos[0] ? `<img src="${esc(c.photos[0])}" alt="" data-view="${esc(c.photos[0])}">` : '<div class="ph">🍳</div>'}
+      <div class="cap">${esc(c.name)}</div><div class="meta" style="text-align:center">${d} · gekocht von ${by}</div></div>
+    ${thumbs('cooked', c)}${c.note ? `<p>${esc(c.note)}</p>` : ''}
+    <div class="score" style="text-align:center"><b>${fmt(avg(rs))}</b> Couple-Score<div class="meta">Duncan ${fmt(avg(rs.filter(r => r.person === 'duncan')))} · Alina ${fmt(avg(rs.filter(r => r.person === 'alina')))}</div></div>
+    ${ratingGrid('cooked_id', c.id, ccats)}<button class="btn small ghost" id="addccat">+ Eigene Kategorie</button>
+    <div class="row"><button class="lnk" data-delcook="${c.id}">Eintrag löschen</button></div>`;
+}
+function addCook(){
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  sheet('Neues Gericht', `<label for="k-name">Gericht</label><input id="k-name" maxlength="120" autocomplete="off">
+    <label for="k-by">Gekocht von</label><select id="k-by"><option value="zusammen">Zusammen</option><option value="alina">Alina</option><option value="duncan">Duncan</option></select>
+    <label for="k-date">Datum</label><input id="k-date" type="date" value="${today}">
+    <label for="k-note">Notiz (optional)</label><input id="k-note" autocomplete="off">`, async () => {
+    const name = $('k-name').value.trim(), day = $('k-date').value;
+    if (!name) { toast('Bitte ein Gericht eingeben.'); return false; }
+    if (!day) { toast('Bitte ein Datum wählen.'); return false; }
+    const {data, error} = await sb.from('cooked').insert({name, cooked_by:$('k-by').value, cooked_on:day, note:$('k-note').value.trim() || null, created_by:me}).select().single();
+    if (error) return fail('Speichern', error);
+    openCook = data.id; window.scrollTo(0, 0); load(); return true;
+  });
+}
+async function delCook(id){
+  if (!confirm('Diesen Eintrag samt Bewertungen wirklich löschen?')) return;
+  const {error} = await sb.from('cooked').delete().eq('id', id);
+  if (error) toast('Löschen hat nicht geklappt: ' + error.message); else { openCook = null; load(); }
+}
+
 /* ---------- Ansichten ---------- */
 const OTHER = {duncan:'alina', alina:'duncan'};
 const votedBy = (s, p) => votes.some(v => v.spot_id === s.id && v.person === p);
@@ -176,7 +276,8 @@ function renderHeute(){
     ${ps ? `<div class="sec">Heute geht es zu …</div>${spotCard(ps)}` : ''}
     <div class="sec">Match! Da wollen wir beide hin</div>
     ${matches.length ? matches.map(spotCard).join('') : '<p class="meta">Noch kein Match. Tippt in der Wunschliste auf „Will ich hin“.</p>'}
-    ${fresh.length ? `<div class="sec">Neu getestet – jetzt bewerten!</div>${fresh.map(spotCard).join('')}` : ''}`;
+    ${fresh.length ? `<div class="sec">Neu getestet – jetzt bewerten!</div>${fresh.map(spotCard).join('')}` : ''}
+    ${cooked.length ? `<div class="sec">Zuletzt gekocht</div><div class="grid">${cooked.slice(0, 2).map(polCard).join('')}</div>` : ''}`;
 }
 
 function spotCard(s){
@@ -200,7 +301,7 @@ function renderAusw(){
 function dishHtml(d, dc){
   const rs = RT('dish_id', d.id);
   return `<div class="dish"><div class="line"><span>${esc(d.name)}</span><i></i><span>${d.price != null ? Number(d.price).toFixed(2).replace('.', ',') + ' €' : ''}</span></div>
-    ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}
+    ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}${thumbs('dishes', d)}
     <div class="meta">❤ ${fmt(avg(rs))}</div>${dc ? ratingGrid('dish_id', d.id, [dc]) : ''}
     <button class="lnk" data-deldish="${d.id}">Gericht löschen</button></div>`;
 }
@@ -227,14 +328,15 @@ function render(){
   const s = openId && spots.find(x => x.id === openId);
   if (openId && !s && loaded) openId = null;
   const head = `<div class="top"><img src="logo.svg" alt=""><h1>Zwei Gabeln</h1><button class="chip" id="switch">${esc(NAMES[me])}</button></div>`;
-  const body = s ? renderDetail(s)
+  const kd = tab === 'koch' && openCook && cooked.find(x => x.id === openCook);
+  const body = s ? renderDetail(s) : kd ? renderCook(kd)
     : head + (tab === 'ausw' ? renderAusw()
     : tab === 'heute' ? renderHeute()
-    : tab === 'koch' ? soon('Selbstgekocht', 'Dieser Bereich folgt als Nächstes.')
+    : tab === 'koch' ? renderKoch()
     : soon('Rezepte', 'Das Rezeptbuch kommt danach.'));
   $('app').innerHTML = body + `<nav>${TABS.map(([k, i, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}"><span>${i}</span>${l}</button>`).join('')}</nav>`;
   const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.onclick = e => fn(el, e));
-  on('[data-tab]', el => { tab = el.dataset.tab; openId = null; render(); });
+  on('[data-tab]', el => { tab = el.dataset.tab; openId = null; openCook = null; render(); });
   on('[data-f]', el => { filter = el.dataset.f; render(); });
   on('[data-open]', (el, e) => { if (e.target.closest('button')) return; openId = el.dataset.open; window.scrollTo(0, 0); render(); });
   on('[data-test]', el => markTested(el.dataset.test));
@@ -242,9 +344,13 @@ function render(){
   on('[data-del]', el => delSpot(el.dataset.del));
   on('[data-rate]', el => rate(el.dataset.rate));
   on('[data-deldish]', el => delDish(el.dataset.deldish));
-  on('#back', () => { openId = null; render(); });
+  on('#back', () => { openId = null; openCook = null; render(); });
   on('#switch', () => { if (confirm('Person wechseln?')) renderWho(); });
-  on('#add', openForm); on('#addcat', addCat); on('#adddish', addDish);
+  on('#add', openForm); on('#addcat', () => addCat('spot_rating')); on('#addccat', () => addCat('cooked_rating')); on('#adddish', addDish);
+  on('#addcook', addCook); on('[data-delcook]', el => delCook(el.dataset.delcook)); on('[data-view]', el => view(el.dataset.view));
+  on('[data-rmphoto]', el => rmPhoto(el.dataset.rmphoto));
+  on('[data-cook]', el => { tab = 'koch'; openCook = el.dataset.cook; window.scrollTo(0, 0); render(); });
+  document.querySelectorAll('[data-photo]').forEach(i => i.onchange = () => addPhotos(i));
 }
 
 /* ---------- Formulare ---------- */
@@ -272,11 +378,11 @@ function openForm(){
     load(); return true;
   });
 }
-function addCat(){
+function addCat(scope){
   sheet('Eigene Kategorie', `<label for="c-name">Name (z. B. Parkplatz-Situation)</label><input id="c-name" maxlength="40" autocomplete="off">`, async () => {
     const name = $('c-name').value.trim();
     if (!name) { toast('Bitte einen Namen eingeben.'); return false; }
-    const {error} = await sb.from('categories').insert({scope:'spot_rating', name, sort:100});
+    const {error} = await sb.from('categories').insert({scope, name, sort:100});
     if (error) return fail(error.code === '23505' ? 'Die Kategorie gibt es schon, das' : 'Speichern', error);
     load(); return true;
   });
