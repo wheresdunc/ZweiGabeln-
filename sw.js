@@ -1,5 +1,5 @@
 /* Zwei Gabeln: Service Worker (Offline-Hülle). Bei größeren Änderungen V erhöhen. */
-const V = 'zg-v1';
+const V = 'zg-v2';
 const SHELL = ['./', 'index.html', 'design-tokens.css', 'manifest.json', 'logo.svg', 'icon.png', 'icon-192.png', 'apple-touch-icon.png'];
 const LIBS = [
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',

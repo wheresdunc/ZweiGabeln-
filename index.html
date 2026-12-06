@@ -147,6 +147,7 @@ let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], coo
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '';
 const fmt = n => n == null ? '–' : n.toFixed(1).replace('.', ',');
 const avg = a => a.length ? a.reduce((s, r) => s + r.stars, 0) / a.length : null;
 const RT = (field, id) => ratings.filter(r => r[field] === id);
@@ -417,7 +418,7 @@ function renderRecipe(r){
   <div class="rcard rdet">
     <div class="rhead">
       <h2>${esc(r.title)}</h2>
-      <div class="meta">${r.prep_minutes ? '⏱ ' + r.prep_minutes + ' Min' : ''}${r.prep_minutes && r.source_url ? ' · ' : ''}${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">Quelle</a>` : ''}</div>
+      <div class="meta">${r.prep_minutes ? '⏱ ' + r.prep_minutes + ' Min' : ''}${r.prep_minutes && safeUrl(r.source_url) ? ' · ' : ''}${safeUrl(r.source_url) ? `<a href="${esc(safeUrl(r.source_url))}" target="_blank" rel="noopener">Quelle</a>` : ''}</div>
       <div>${catBadges(r)}</div><p class="sc">${statLine(r)}</p>
       ${hist.slice(0, 3).map(c => `<div class="meta hist" data-cook="${c.id}">${new Date(c.cooked_on + 'T12:00:00').toLocaleDateString('de-DE')} · ${by[c.cooked_by]} · ❤ ${fmt(avg(RT('cooked_id', c.id)))} ›</div>`).join('')}${hist.length > 3 ? `<div class="meta">… und ${hist.length - 3} weitere</div>` : ''}
       ${thumbs('recipes', r)}
@@ -508,14 +509,20 @@ let wl = null, tick = null, sx = 0;
 const timers = {};
 async function keepAwake(){ try { if ('wakeLock' in navigator) wl = await navigator.wakeLock.request('screen'); } catch (e) { wl = null; } }
 document.addEventListener('visibilitychange', () => { if (cm && document.visibilityState === 'visible') keepAwake(); });
+let ac = null;
+function unlockAudio(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) {} }
 function beep(){
-  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.connect(a.destination); o.frequency.value = 880; o.start(); setTimeout(() => { o.stop(); a.close(); }, 800); } catch (e) {}
+  try {
+    unlockAudio(); const t = ac.currentTime;
+    for (let k = 0; k < 3; k++) { const o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(ac.destination); o.frequency.value = 880;
+      g.gain.setValueAtTime(.25, t + k * .35); g.gain.setValueAtTime(0, t + k * .35 + .2); o.start(t + k * .35); o.stop(t + k * .35 + .25); }
+  } catch (e) {}
   if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
 }
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 function startCook(id){
   const r = recipes.find(x => x.id === id); if (!r) return;
-  cm = {r, i:0, port:port || r.servings, got:new Set()};
+  unlockAudio(); cm = {r, i:0, port:port || r.servings, got:new Set()};
   Object.keys(timers).forEach(k => delete timers[k]);
   keepAwake(); clearInterval(tick); tick = setInterval(tickTimers, 500);
   const el = $('cookmode');
@@ -549,7 +556,7 @@ function ckAct(a){
   if (a === 'done') { const r = cm.r; endCook(); cookedForm(r); return; }
   if (a === 'next' && cm.i < last) cm.i++;
   else if (a === 'prev' && cm.i > 0) cm.i--;
-  else if (a === 'timer') { const s = cm.r.steps[cm.i - 1]; if (timers[cm.i] > 0) delete timers[cm.i]; else timers[cm.i] = Date.now() + s.timer_seconds * 1000; }
+  else if (a === 'timer') { unlockAudio(); const s = cm.r.steps[cm.i - 1]; if (timers[cm.i] > 0) delete timers[cm.i]; else timers[cm.i] = Date.now() + s.timer_seconds * 1000; }
   drawCook();
 }
 function tickTimers(){
