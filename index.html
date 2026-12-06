@@ -93,7 +93,10 @@ input[type=search]{margin-top:2px}
 .th{position:relative}.th img{width:72px;height:72px;object-fit:cover;border-radius:8px;display:block;cursor:pointer}
 .th button{position:absolute;top:-6px;right:-6px;width:26px;height:26px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);padding:0}
 .sec{font:700 var(--fs-h2) var(--font-display);color:var(--bistro);margin:20px 0 10px}
-dialog{max-height:92vh;overflow:auto}
+html,body{overscroll-behavior-y:none}
+body.lock,html:has(dialog[open]){overflow:hidden}
+dialog{max-height:85vh;max-height:85dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.err{background:var(--heart-soft);color:var(--heart);border-radius:var(--radius-sm);padding:10px 12px;margin:14px 0 0;font-size:var(--fs-small);font-weight:700}
 textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px;background:var(--bg);line-height:1.4}
 .cbs{display:flex;flex-wrap:wrap;margin-bottom:8px}.cbs label{display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;font-size:1rem;color:var(--ink)}.cbs input{width:20px;min-height:20px}
 .card.rec{background:var(--kitchen-bg)}.card.rec h2{color:var(--kitchen)}
@@ -133,7 +136,14 @@ const avg = a => a.length ? a.reduce((s, r) => s + r.stars, 0) / a.length : null
 const RT = (field, id) => ratings.filter(r => r[field] === id);
 function getMe(){ try { return localStorage.getItem('zg_person'); } catch(e){ return null; } }
 function setMe(p){ try { localStorage.setItem('zg_person', p); } catch(e){} me = p; }
-function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3500); }
+function toast(msg){
+  const sh = $('sheet');
+  if (sh.open) {
+    let e = $('s-err');
+    if (!e) { e = document.createElement('p'); e.id = 's-err'; e.className = 'err'; const row = $('s-save') ? $('s-save').parentNode : null; if (row) row.before(e); else sh.append(e); }
+    e.textContent = msg; e.scrollIntoView({block:'nearest'}); return;
+  }
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3500); }
 
 async function load(){
   const [a, b, c, d, e, f, g, k] = await Promise.all([
@@ -159,6 +169,9 @@ function restoreCache(){
   try { const d = JSON.parse(localStorage.getItem(CK) || 'null'); if (!d) return false;
     ({spots, cats, ccats, ratings, dishes, votes, cooked} = d); recipes = d.recipes || []; rcats = d.rcats || []; rlinks = d.rlinks || []; loaded = true; return true; } catch (e) { return false; }
 }
+const VK = 'zg_view';
+function saveView(){ try { sessionStorage.setItem(VK, JSON.stringify({tab, openId, openCook, openRec, mode})); } catch (e) {} }
+function restoreView(){ try { const v = JSON.parse(sessionStorage.getItem(VK) || 'null'); if (v) { tab = v.tab || tab; openId = v.openId; openCook = v.openCook; openRec = v.openRec; mode = v.mode || mode; } } catch (e) {} }
 let lt;
 const reload = () => { clearTimeout(lt); lt = setTimeout(load, 150); };
 function listen(){
@@ -279,7 +292,7 @@ const rowOf = (t, id) => ({dishes, cooked, recipes})[t].find(x => x.id === id);
 const thumbs = (t, row) => `<div class="thumbs">${row.photos.map((u, i) => `<div class="th"><img src="${esc(u)}" alt="" loading="lazy" data-view="${esc(u)}"><button data-rmphoto="${t}|${row.id}|${i}" aria-label="Foto löschen">×</button></div>`).join('')}${row.photos.length < maxPhotos(t) ? `<label class="btn small ghost">📷 Foto<input type="file" accept="image/*" multiple hidden data-photo="${t}|${row.id}"></label>` : ''}</div>`;
 function view(url){
   $('sheet').innerHTML = `<img src="${esc(url)}" alt="" style="width:100%;border-radius:12px"><div class="row"><button class="btn ghost" id="s-cancel">Schließen</button></div>`;
-  $('sheet').showModal(); $('s-cancel').onclick = () => $('sheet').close();
+  openSheet(); $('s-cancel').onclick = () => $('sheet').close();
 }
 async function addPhotos(inp){
   const [t, id] = inp.dataset.photo.split('|'), row = rowOf(t, id);
@@ -616,6 +629,7 @@ function renderDetail(s){
 const soon = (t, x) => `<div class="empty"><b>${t}</b>${x}</div>`;
 
 function render(){
+  saveView();
   if (map) { map.remove(); map = null; }
   const s = openId && spots.find(x => x.id === openId);
   if (openId && !s && loaded) openId = null;
@@ -653,13 +667,19 @@ function render(){
 }
 
 /* ---------- Formulare ---------- */
+function openSheet(){ document.body.classList.add('lock'); $('sheet').showModal(); $('sheet').scrollTop = 0; }
 function sheet(title, fields, save){
   $('sheet').innerHTML = `<h2>${title}</h2>${fields}<div class="row"><button class="btn" id="s-save">Speichern</button><button class="btn ghost" id="s-cancel">Abbrechen</button></div>`;
-  $('sheet').showModal();
+  openSheet();
   $('s-cancel').onclick = () => $('sheet').close();
-  $('s-save').onclick = async () => { $('s-save').disabled = true; if (await save()) $('sheet').close(); else $('s-save').disabled = false; };
+  $('s-save').onclick = async () => { const b = $('s-save'), er = $('s-err'); if (er) er.remove(); b.disabled = true; let ok = false; try { ok = await save(); } catch (err) { toast('Unerwarteter Fehler: ' + (err.message || err)); } if (ok) $('sheet').close(); else b.disabled = false; };
 }
-function fail(what, error){ toast(what + ' hat nicht geklappt: ' + error.message); return false; }
+function fail(what, error){
+  const m = error.message || String(error), c = error.code || '';
+  const hint = (/row-level security/i.test(m) || c === '42501') ? ' (Zugriffsregeln fehlen: bitte das SQL-Setup in Supabase erneut ausführen)'
+    : (/schema cache|does not exist/i.test(m) || c === '42P01' || c === 'PGRST205') ? ' (Tabelle oder Spalte fehlt: bitte das SQL-Setup in Supabase ausführen)' : '';
+  toast(what + ' hat nicht geklappt: ' + m + hint); return false;
+}
 
 function openForm(){
   sheet('Neuer Spot', `<label for="f-name">Name</label><input id="f-name" maxlength="120" autocomplete="off">
@@ -721,6 +741,8 @@ async function delDish(id){
 }
 
 function start(){ render(); load(); if (!start.done) { listen(); start.done = true; } }
+$('sheet').addEventListener('close', () => document.body.classList.remove('lock'));
+restoreView();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 window.addEventListener('offline', () => toast('Kein Internet. Du siehst den Stand vom letzten Mal.'));
 window.addEventListener('online', () => { if (me) load(); });
