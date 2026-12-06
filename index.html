@@ -72,8 +72,17 @@ span.st{font-size:18px;min-width:26px;min-height:0;text-align:center}
 .btn.ghost.on{background:var(--heart-soft);color:var(--heart);border-color:var(--heart)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 #map{height:calc(100vh - 270px);min-height:320px;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);z-index:0}
-.pin{width:36px;height:36px;border-radius:50%;background:var(--heart);border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
-.pin.t{background:var(--bistro)}
+.pin{width:36px;height:36px;border-radius:50%;background:var(--bistro);border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.pin.m{background:var(--heart)}
+#map{background:var(--bg)}
+.leaflet-tile-pane{filter:sepia(.28) saturate(.8) hue-rotate(-6deg) brightness(1.02)}
+.leaflet-popup-content-wrapper{border-radius:14px;font-family:var(--font-body)}
+.leaflet-popup-content b{font-family:var(--font-display);color:var(--bistro)}
+.leaflet-bar a,.leaflet-bar{border-radius:12px!important}
+.leaflet-control-attribution{font-size:9px;background:rgba(250,247,242,.8)!important}
+@media (prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) sepia(.25) brightness(.9) contrast(.9)}}
+.fl{display:flex;gap:8px;margin:8px 0 12px}.fl select{min-height:44px}
+input[type=search]{margin-top:2px}
 .pol{background:var(--polaroid-bg);padding:8px 8px 12px;border-radius:4px;box-shadow:var(--shadow);transform:rotate(-1.2deg);cursor:pointer}
 .pol:nth-child(even){transform:rotate(1.2deg)}
 .pol img,.pol .ph{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--line)}
@@ -163,6 +172,21 @@ async function rate(spec){
   if (res.error) toast('Bewerten hat nicht geklappt: ' + res.error.message); else load();
 }
 
+/* ---------- Suche & Filter ---------- */
+let q = '', typeF = 'all', cityF = 'all', sortBy = 'new';
+const norm = t => String(t || '').toLowerCase();
+function filtered(){
+  const n = norm(q).trim();
+  return spots.filter(s => (filter === 'all' || s.status === filter) && (typeF === 'all' || s.type === typeF) && (cityF === 'all' || s.city === cityF)
+    && (!n || [s.name, s.address, s.city, (TYPES[s.type] || [])[1], ...dishes.filter(d => d.spot_id === s.id).map(d => d.name)].some(t => norm(t).includes(n))));
+}
+function sorted(list){
+  if (sortBy === 'new') return list.slice().sort((a, b) => isMatch(b) - isMatch(a));
+  const svc = (cats.find(c => c.name === 'Service & Freundlichkeit') || {}).id;
+  const key = s => sortBy === 'score' ? avg(RT('spot_id', s.id)) : avg(RT('spot_id', s.id).filter(r => r.category_id === svc));
+  return list.slice().sort((a, b) => (key(b) ?? -1) - (key(a) ?? -1));
+}
+
 /* ---------- Karte ---------- */
 async function geocode(q){
   try {
@@ -173,21 +197,20 @@ async function geocode(q){
   } catch (e) { return null; }
 }
 const placeQuery = (name, addr, city) => [addr || name, city].filter(Boolean).join(', ');
-const mapsLink = s => 'https://maps.apple.com/?' + (s.lat != null
-  ? `daddr=${s.lat},${s.lng}&q=${encodeURIComponent(s.name)}`
-  : 'q=' + encodeURIComponent([s.name, s.address, s.city].filter(Boolean).join(' ')));
+const mapsLink = s => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(
+  (s.address || s.city) ? [s.name, s.address, s.city].filter(Boolean).join(', ') : s.lat != null ? s.lat + ',' + s.lng : s.name);
 function drawMap(){
   const el = $('map'); if (!el) return;
   if (typeof L === 'undefined') { el.innerHTML = '<div class="empty">Die Karte konnte nicht geladen werden.</div>'; return; }
-  const all = spots.filter(s => filter === 'all' || s.status === filter), list = all.filter(s => s.lat != null && s.lng != null);
+  const all = filtered(), list = all.filter(s => s.lat != null && s.lng != null);
   const miss = all.length - list.length;
-  $('mapnote').textContent = miss ? `${miss} Spot${miss > 1 ? 's' : ''} ohne Pin. Ergänze die Adresse in der Detailansicht.` : '';
+  $('mapnote').textContent = 'Bordeaux: Spot · Rot: Match 💞' + (miss ? ` · ${miss} Spot${miss > 1 ? 's' : ''} ohne Pin (Adresse in der Detailansicht ergänzen).` : '');
   map = L.map(el).setView([51.16, 10.45], 6);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {subdomains:'abcd', maxZoom:20, attribution:'© OpenStreetMap © CARTO'}).addTo(map);
   const pts = [];
   list.forEach(s => {
     const ico = (TYPES[s.type] || TYPES.restaurant)[0];
-    const m = L.marker([s.lat, s.lng], {icon:L.divIcon({className:'', html:`<div class="pin ${s.status === 'tested' ? 't' : ''}">${ico}</div>`, iconSize:[36, 36], iconAnchor:[18, 18]})}).addTo(map);
+    const m = L.marker([s.lat, s.lng], {icon:L.divIcon({className:'', html:`<div class="pin ${isMatch(s) ? 'm' : ''}">${ico}</div>`, iconSize:[36, 36], iconAnchor:[18, 18]})}).addTo(map);
     const box = document.createElement('div'), t = document.createElement('b'), b = document.createElement('button');
     t.textContent = s.name; b.className = 'btn small'; b.textContent = 'Öffnen'; b.style.cssText = 'display:block;margin-top:6px';
     b.onclick = () => { openId = s.id; window.scrollTo(0, 0); render(); };
@@ -343,11 +366,17 @@ function spotCard(s){
 }
 function renderAusw(){
   const f = [['all','Alle'],['wishlist','Wunschliste'],['tested','Getestet']];
-  const list = spots.filter(s => filter === 'all' || s.status === filter).sort((a, b) => isMatch(b) - isMatch(a));
+  const list = sorted(filtered());
+  const cities = [...new Set(spots.map(s => s.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+  if (cityF !== 'all' && !cities.includes(cityF)) cityF = 'all';
+  const sel = (id, label, opts, cur) => `<select id="${id}" aria-label="${label}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const ctl = `<input id="q" type="search" placeholder="Suchen: Name, Gericht, Stadt …" value="${esc(q)}" autocomplete="off">
+    <div class="fl">${sel('f-art', 'Art', [['all', 'Alle Arten'], ...Object.entries(TYPES).map(([k, [i, l]]) => [k, i + ' ' + l])], typeF)}${sel('f-stadt', 'Stadt', [['all', 'Alle Städte'], ...cities.map(c => [c, c])], cityF)}</div>
+    ${mode === 'list' ? `<div class="fl">${sel('f-sort', 'Sortierung', [['new', 'Matches zuerst, dann neueste'], ['score', 'Nach Couple-Score'], ['service', 'Nach Service & Freundlichkeit']], sortBy)}</div>` : ''}`;
   const body = mode === 'map' ? '<div id="map"></div><p class="meta" id="mapnote"></p>' : !loaded ? '<div class="empty">Lädt …</div>'
-    : !list.length ? '<div class="empty"><b>Noch nichts hier</b>Tippe auf das Plus und legt euren ersten Spot an.</div>'
+    : !list.length ? (spots.length ? '<div class="empty"><b>Keine Treffer</b>Probiert eine andere Suche oder einen anderen Filter.</div>' : '<div class="empty"><b>Noch nichts hier</b>Tippe auf das Plus und legt euren ersten Spot an.</div>')
     : list.map(spotCard).join('');
-  return `<div class="filters"><button class="chip ${mode === 'list' ? 'on' : ''}" data-mode="list">☰ Liste</button><button class="chip ${mode === 'map' ? 'on' : ''}" data-mode="map">🗺️ Karte</button></div><div class="filters">${f.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>${body}
+  return `<div class="filters"><button class="chip ${mode === 'list' ? 'on' : ''}" data-mode="list">☰ Liste</button><button class="chip ${mode === 'map' ? 'on' : ''}" data-mode="map">🗺️ Karte</button></div>${ctl}<div class="filters">${f.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>${body}
     <button class="fab" id="add" aria-label="Spot hinzufügen">+</button>`;
 }
 function dishHtml(d, dc){
@@ -405,6 +434,9 @@ function render(){
   on('[data-cook]', el => { tab = 'koch'; openCook = el.dataset.cook; window.scrollTo(0, 0); render(); });
   document.querySelectorAll('[data-photo]').forEach(i => i.onchange = () => addPhotos(i));
   on('[data-mode]', el => { mode = el.dataset.mode; render(); }); on('[data-place]', el => editPlace(el.dataset.place));
+  const qi = $('q');
+  if (qi) qi.oninput = () => { q = qi.value; const at = qi.selectionStart; mapPos = null; render(); const n = $('q'); n.focus(); n.setSelectionRange(at, at); };
+  [['f-art', v => typeF = v], ['f-stadt', v => cityF = v], ['f-sort', v => sortBy = v]].forEach(([id, set]) => { const el = $(id); if (el) el.onchange = () => { set(el.value); mapPos = null; render(); }; });
   if (tab === 'ausw' && mode === 'map' && !s) drawMap();
 }
 
