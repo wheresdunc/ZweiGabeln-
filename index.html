@@ -50,7 +50,7 @@ input,select{width:100%;min-height:var(--tap);border:1px solid var(--line);borde
 .who{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
 .who img{width:120px}
 .who .btn{width:100%;max-width:280px;font-size:1.2rem}
-#toast{position:fixed;left:16px;right:16px;top:calc(var(--safe-top) + 10px);background:var(--ink);color:var(--bg);padding:12px 14px;border-radius:var(--radius-sm);display:none;z-index:9}
+#toast{position:fixed;left:16px;right:16px;top:calc(var(--safe-top) + 10px);background:var(--ink);color:var(--bg);padding:12px 14px;border-radius:var(--radius-sm);display:none;z-index:30}
 /* Bistro-Speisekarte */
 .menu{background:var(--bistro-bg);border:3px double var(--bistro);border-radius:10px;padding:18px 16px;margin-top:12px;text-align:center}
 .menu h2{font-size:1.7rem;color:var(--bistro)}
@@ -93,12 +93,27 @@ input[type=search]{margin-top:2px}
 .th{position:relative}.th img{width:72px;height:72px;object-fit:cover;border-radius:8px;display:block;cursor:pointer}
 .th button{position:absolute;top:-6px;right:-6px;width:26px;height:26px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);padding:0}
 .sec{font:700 var(--fs-h2) var(--font-display);color:var(--bistro);margin:20px 0 10px}
+dialog{max-height:92vh;overflow:auto}
+textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px;background:var(--bg);line-height:1.4}
+.cbs{display:flex;flex-wrap:wrap;margin-bottom:8px}.cbs label{display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;font-size:1rem;color:var(--ink)}.cbs input{width:20px;min-height:20px}
+.card.rec{background:var(--kitchen-bg)}.card.rec h2{color:var(--kitchen)}
+.rdet h2{font-size:1.7rem;color:var(--kitchen)}.rdet h3{font-size:1.15rem;color:var(--kitchen);margin:20px 0 8px}
+.rdet ul,.rdet ol{padding-left:22px;margin:0}.rdet li{margin:6px 0}
+.sc{font-weight:700;color:var(--heart);margin:8px 0}
+.stepper{font:400 1rem var(--font-body);display:inline-flex;align-items:center;gap:8px;margin-left:8px}
+.stepper button{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font-size:20px;padding:0}
+#cookmode{display:none;position:fixed;inset:0;z-index:20;background:var(--kitchen-bg);color:var(--ink);overflow:auto;padding:calc(var(--safe-top) + 12px) 18px calc(var(--safe-bottom) + 16px);font-size:var(--fs-kitchen)}
+#cookmode .btn{min-height:60px;font-size:1.15rem;flex:1}
+#cookmode h2{font-size:2rem;color:var(--kitchen)}
+.ck{display:flex;gap:14px;align-items:center;margin:14px 0;font-size:var(--fs-kitchen);color:var(--ink)}.ck input{width:30px;height:30px;min-height:0}
+.stp{font-size:1.7rem;line-height:1.4;margin:16px 0 24px}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast"></div>
 <dialog id="sheet"></dialog>
+<div id="cookmode"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
 <script>
@@ -109,7 +124,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const TYPES = {restaurant:['🍽️','Restaurant'], cafe:['☕','Café'], bar:['🍸','Bar'], lieferdienst:['🛵','Lieferdienst']};
 const NAMES = {duncan:'Duncan', alina:'Alina'};
 const TABS = [['heute','🏠','Heute'],['ausw','🍽️','Auswärts'],['koch','📸','Selbstgekocht'],['rez','📖','Rezepte']];
-let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], cooked = [], ccats = [], openCook = null, mode = 'list', map = null, mapPos = null, filter = 'all', tab = 'ausw', loaded = false, openId = null;
+let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], cooked = [], ccats = [], openCook = null, recipes = [], rcats = [], rlinks = [], openRec = null, recF = 'all', port = null, cm = null, mode = 'list', map = null, mapPos = null, filter = 'all', tab = 'ausw', loaded = false, openId = null;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -121,32 +136,34 @@ function setMe(p){ try { localStorage.setItem('zg_person', p); } catch(e){} me =
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3500); }
 
 async function load(){
-  const [a, b, c, d, e, f] = await Promise.all([
+  const [a, b, c, d, e, f, g, k] = await Promise.all([
     sb.from('spots').select('*').order('created_at', {ascending:false}),
     sb.from('categories').select('*').order('sort').order('created_at'),
     sb.from('ratings').select('*'),
     sb.from('dishes').select('*').order('created_at'),
     sb.from('votes').select('*'),
-    sb.from('cooked').select('*').order('cooked_on', {ascending:false}).order('created_at', {ascending:false})]);
-  const bad = [a, b, c, d, e, f].find(x => x.error);
+    sb.from('cooked').select('*').order('cooked_on', {ascending:false}).order('created_at', {ascending:false}),
+    sb.from('recipes').select('*').order('created_at', {ascending:false}),
+    sb.from('recipe_categories').select('*')]);
+  const bad = [a, b, c, d, e, f, g, k].find(x => x.error);
   if (bad) {
     if (restoreCache()) { toast('Offline: Stand vom letzten Mal. Ändern geht erst wieder mit Internet.'); render(); }
     else toast('Laden hat nicht geklappt: ' + bad.error.message);
     return;
   }
-  spots = a.data; cats = b.data.filter(x => x.scope === 'spot_rating'); ccats = b.data.filter(x => x.scope === 'cooked_rating'); cooked = f.data; ratings = c.data; dishes = d.data; votes = e.data; loaded = true; saveCache(); render();
+  spots = a.data; cats = b.data.filter(x => x.scope === 'spot_rating'); ccats = b.data.filter(x => x.scope === 'cooked_rating'); cooked = f.data; recipes = g.data; rlinks = k.data; rcats = b.data.filter(x => x.scope === 'recipe'); ratings = c.data; dishes = d.data; votes = e.data; loaded = true; saveCache(); render();
 }
 const CK = 'zg_cache';
-function saveCache(){ try { localStorage.setItem(CK, JSON.stringify({spots, cats, ccats, ratings, dishes, votes, cooked})); } catch (e) {} }
+function saveCache(){ try { localStorage.setItem(CK, JSON.stringify({spots, cats, ccats, ratings, dishes, votes, cooked, recipes, rcats, rlinks})); } catch (e) {} }
 function restoreCache(){
   try { const d = JSON.parse(localStorage.getItem(CK) || 'null'); if (!d) return false;
-    ({spots, cats, ccats, ratings, dishes, votes, cooked} = d); loaded = true; return true; } catch (e) { return false; }
+    ({spots, cats, ccats, ratings, dishes, votes, cooked} = d); recipes = d.recipes || []; rcats = d.rcats || []; rlinks = d.rlinks || []; loaded = true; return true; } catch (e) { return false; }
 }
 let lt;
 const reload = () => { clearTimeout(lt); lt = setTimeout(load, 150); };
 function listen(){
   let ch = sb.channel('zg-live');
-  ['spots', 'categories', 'ratings', 'dishes', 'votes', 'cooked'].forEach(t => { ch = ch.on('postgres_changes', {event:'*', schema:'public', table:t}, reload); });
+  ['spots', 'categories', 'ratings', 'dishes', 'votes', 'cooked', 'recipes', 'recipe_categories'].forEach(t => { ch = ch.on('postgres_changes', {event:'*', schema:'public', table:t}, reload); });
   ch.subscribe();
 }
 
@@ -244,7 +261,7 @@ function editPlace(id){
 }
 
 /* ---------- Fotos ---------- */
-const maxPhotos = t => t === 'dishes' ? 3 : 5;
+const maxPhotos = t => t === 'cooked' ? 5 : 3;
 function shrink(file){
   return new Promise((res, rej) => {
     const img = new Image(), u = URL.createObjectURL(file);
@@ -258,7 +275,7 @@ function shrink(file){
     img.src = u;
   });
 }
-const rowOf = (t, id) => (t === 'dishes' ? dishes : cooked).find(x => x.id === id);
+const rowOf = (t, id) => ({dishes, cooked, recipes})[t].find(x => x.id === id);
 const thumbs = (t, row) => `<div class="thumbs">${row.photos.map((u, i) => `<div class="th"><img src="${esc(u)}" alt="" loading="lazy" data-view="${esc(u)}"><button data-rmphoto="${t}|${row.id}|${i}" aria-label="Foto löschen">×</button></div>`).join('')}${row.photos.length < maxPhotos(t) ? `<label class="btn small ghost">📷 Foto<input type="file" accept="image/*" multiple hidden data-photo="${t}|${row.id}"></label>` : ''}</div>`;
 function view(url){
   $('sheet').innerHTML = `<img src="${esc(url)}" alt="" style="width:100%;border-radius:12px"><div class="row"><button class="btn ghost" id="s-cancel">Schließen</button></div>`;
@@ -289,7 +306,7 @@ async function rmPhoto(spec){
   const url = row.photos[+i];
   const {error} = await sb.from(t).update({photos:row.photos.filter((_, k) => k !== +i)}).eq('id', id);
   if (error) { toast('Löschen hat nicht geklappt: ' + error.message); return; }
-  const m = url.split('/photos/')[1]; if (m) sb.storage.from('photos').remove([decodeURIComponent(m)]);
+  const m = url.split('/photos/')[1]; if (m && ![...dishes, ...cooked, ...recipes].some(x => x.id !== id && x.photos.includes(url))) sb.storage.from('photos').remove([decodeURIComponent(m)]);
   load();
 }
 
@@ -310,6 +327,7 @@ function renderCook(c){
     ${thumbs('cooked', c)}${c.note ? `<p>${esc(c.note)}</p>` : ''}
     <div class="score" style="text-align:center"><b>${fmt(avg(rs))}</b> Couple-Score<div class="meta">Duncan ${fmt(avg(rs.filter(r => r.person === 'duncan')))} · Alina ${fmt(avg(rs.filter(r => r.person === 'alina')))}</div></div>
     ${ratingGrid('cooked_id', c.id, ccats)}<button class="btn small ghost" id="addccat">+ Eigene Kategorie</button>
+    <div class="row"><button class="btn small" data-torec="${c.id}">${c.recipe_id ? '📖 Zum Rezept' : '📖 Als Rezept speichern'}</button></div>
     <div class="row"><button class="lnk" data-delcook="${c.id}">Eintrag löschen</button></div>`;
 }
 function addCook(){
@@ -330,6 +348,187 @@ async function delCook(id){
   if (!confirm('Diesen Eintrag samt Bewertungen wirklich löschen?')) return;
   const {error} = await sb.from('cooked').delete().eq('id', id);
   if (error) toast('Löschen hat nicht geklappt: ' + error.message); else { openCook = null; load(); }
+}
+
+/* ---------- Rezepte ---------- */
+const todayStr = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const nf = n => String(Math.round(n * 100) / 100).replace('.', ',');
+const ingText = (g, f = 1) => [g.amount != null ? nf(g.amount * f) : '', g.unit, g.name].filter(Boolean).join(' ');
+const stepText = s => s.text + (s.timer_seconds ? (s.timer_seconds % 60 ? ` [${s.timer_seconds} sek]` : ` [${s.timer_seconds / 60} min]`) : '');
+const UNITS = 'g|kg|mg|ml|liter|l|cl|esslöffel|teelöffel|el|tl|prise|prisen|stk|stück|pck|päckchen|bund|dose|dosen|tasse|tassen|scheibe|scheiben|zehe|zehen';
+function parseIng(line){
+  const m = line.match(new RegExp('^(\\d+(?:[.,]\\d+)?(?:\\s*/\\s*\\d+)?)\\s*(' + UNITS + ')?\\.?\\s+(.+)$', 'i'));
+  if (!m) return {amount:null, unit:'', name:line};
+  const a = m[1].replace(/\s/g, ''), p = a.split('/');
+  return {amount: p.length > 1 ? p[0] / p[1] : parseFloat(a.replace(',', '.')), unit:m[2] || '', name:m[3].trim()};
+}
+function parseStep(l){
+  const m = l.match(/\s*\[(\d+)\s*(min|m|sek|s)?\]\s*$/i);
+  if (!m) return {text:l, timer_seconds:null};
+  return {text:l.slice(0, m.index).trim() || l, timer_seconds: /^s/i.test(m[2] || '') ? +m[1] : +m[1] * 60};
+}
+const recCooked = r => cooked.filter(c => c.recipe_id === r.id);
+const statLine = r => { const n = recCooked(r).length; return n ? `Schon ${n}x gekocht – Ø Couple-Score ${fmt(avg(ratings.filter(x => recCooked(r).some(c => c.id === x.cooked_id))))} ⭐` : 'Noch nie gekocht'; };
+const recCats = r => rlinks.filter(l => l.recipe_id === r.id).map(l => rcats.find(c => c.id === l.category_id)).filter(Boolean);
+const catBadges = r => recCats(r).map(c => `<span class="badge">${esc(c.name)}</span>`).join('');
+const recCard = r => `<div class="card rec" data-rec="${r.id}"><h2>${esc(r.title)}</h2><div class="meta">${r.prep_minutes ? '⏱ ' + r.prep_minutes + ' Min · ' : ''}${r.servings} Portionen · ${statLine(r)}</div>${catBadges(r)}</div>`;
+
+function renderRez(){
+  if (!loaded) return '<div class="empty">Lädt …</div>';
+  const list = recipes.filter(r => recF === 'all' || rlinks.some(l => l.recipe_id === r.id && l.category_id === recF));
+  const chips = [['all', 'Alle'], ...rcats.map(c => [c.id, c.name])].map(([k, l]) => `<button class="chip ${recF === k ? 'on' : ''}" data-rf="${k}">${esc(l)}</button>`).join('');
+  return `<div class="filters">${chips}</div>` + (list.length ? list.map(recCard).join('')
+    : '<div class="empty"><b>Noch keine Rezepte</b>Tippe auf das Plus oder speichere ein selbstgekochtes Gericht als Rezept.</div>')
+    + '<button class="fab" id="addrec" aria-label="Rezept hinzufügen">+</button>';
+}
+function renderRecipe(r){
+  const p = port || r.servings, f = p / r.servings, hist = recCooked(r), by = {duncan:'Duncan', alina:'Alina', zusammen:'Zusammen'};
+  return `<div class="top"><button class="chip" id="back">‹ Zurück</button></div><div class="rdet">
+    <h2>${esc(r.title)}</h2>
+    <div class="meta">${r.prep_minutes ? '⏱ ' + r.prep_minutes + ' Min' : ''}${r.source_url ? ` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Quelle</a>` : ''}</div>
+    <div>${catBadges(r)}</div><p class="sc">${statLine(r)}</p>${thumbs('recipes', r)}
+    <div class="row"><button class="btn" data-startcook="${r.id}">👩‍🍳 Koch-Modus</button><button class="btn ghost" data-hcook="${r.id}">Heute gekocht</button></div>
+    <h3>Zutaten <span class="stepper"><button data-port="-1" aria-label="Weniger Portionen">−</button>${p} Portionen<button data-port="1" aria-label="Mehr Portionen">+</button></span></h3>
+    ${(r.ingredients || []).length ? `<ul>${r.ingredients.map(g => `<li>${esc(ingText(g, f))}</li>`).join('')}</ul>` : '<p class="meta">Noch keine Zutaten. Tippe auf Bearbeiten.</p>'}
+    <h3>Zubereitung</h3>
+    ${(r.steps || []).length ? `<ol>${r.steps.map(s => `<li>${esc(s.text)}${s.timer_seconds ? ` <span class="badge">⏱ ${nf(s.timer_seconds / 60)} Min</span>` : ''}</li>`).join('')}</ol>` : '<p class="meta">Noch keine Schritte.</p>'}
+    ${r.note ? `<p>${esc(r.note)}</p>` : ''}
+    ${hist.length ? `<h3>Schon gekocht</h3>${hist.map(c => `<div class="meta" data-cook="${c.id}" style="cursor:pointer;margin:6px 0">${new Date(c.cooked_on + 'T12:00:00').toLocaleDateString('de-DE')} · ${by[c.cooked_by]} · ❤ ${fmt(avg(RT('cooked_id', c.id)))} ›</div>`).join('')}` : ''}
+    <div class="row"><button class="btn small ghost" data-editrec="${r.id}">✏️ Bearbeiten</button><button class="lnk" data-delrec="${r.id}">Rezept löschen</button></div></div>`;
+}
+function recForm(id){
+  const r = id ? recipes.find(x => x.id === id) : null, sel = new Set(r ? rlinks.filter(l => l.recipe_id === id).map(l => l.category_id) : []);
+  sheet(r ? 'Rezept bearbeiten' : 'Neues Rezept', `<label for="r-title">Name</label><input id="r-title" maxlength="120" value="${esc(r ? r.title : '')}">
+    <label for="r-serv">Portionen</label><input id="r-serv" type="number" min="1" inputmode="numeric" value="${r ? r.servings : 2}">
+    <label for="r-time">Zubereitungszeit in Minuten (optional)</label><input id="r-time" type="number" min="0" inputmode="numeric" value="${r && r.prep_minutes != null ? r.prep_minutes : ''}">
+    <label>Kategorien</label><div class="cbs">${rcats.map(c => `<label><input type="checkbox" value="${c.id}" ${sel.has(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
+    <input id="r-newcat" placeholder="Neue Kategorie (optional)" maxlength="40" autocomplete="off">
+    <label for="r-ing">Zutaten (eine pro Zeile, z. B. 250 g Spaghetti)</label><textarea id="r-ing">${esc(r ? (r.ingredients || []).map(g => ingText(g)).join('\n') : '')}</textarea>
+    <label for="r-steps">Schritte (eine pro Zeile, Timer am Ende, z. B. [10 min])</label><textarea id="r-steps">${esc(r ? (r.steps || []).map(stepText).join('\n') : '')}</textarea>
+    <label for="r-src">Quelle (Link, optional)</label><input id="r-src" inputmode="url" value="${esc(r ? r.source_url || '' : '')}">
+    <label for="r-note">Notiz (optional)</label><input id="r-note" value="${esc(r ? r.note || '' : '')}">`, async () => {
+    const title = $('r-title').value.trim(), servings = parseInt($('r-serv').value, 10), tm = $('r-time').value.trim(), src = $('r-src').value.trim();
+    const lines = i => $(i).value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (!title) { toast('Bitte einen Namen eingeben.'); return false; }
+    if (!(servings > 0)) { toast('Portionen müssen mindestens 1 sein.'); return false; }
+    if (src && !/^https?:\/\//i.test(src)) { toast('Der Link muss mit http:// oder https:// beginnen.'); return false; }
+    const row = {title, servings, prep_minutes: tm === '' ? null : Math.max(0, parseInt(tm, 10) || 0), ingredients:lines('r-ing').map(parseIng),
+      steps:lines('r-steps').map(parseStep), source_url:src || null, note:$('r-note').value.trim() || null};
+    let rid = id;
+    if (id) { const {error} = await sb.from('recipes').update(row).eq('id', id); if (error) return fail('Speichern', error); }
+    else { const {data, error} = await sb.from('recipes').insert({...row, created_by:me}).select().single(); if (error) return fail('Speichern', error); rid = data.id; }
+    const ids = [...document.querySelectorAll('.cbs input:checked')].map(i => i.value), nc = $('r-newcat').value.trim();
+    if (nc) {
+      const ex = rcats.find(c => c.name.toLowerCase() === nc.toLowerCase());
+      if (ex) ids.push(ex.id);
+      else { const {data, error} = await sb.from('categories').insert({scope:'recipe', name:nc, sort:100}).select().single(); if (error) return fail('Die Kategorie', error); ids.push(data.id); }
+    }
+    await sb.from('recipe_categories').delete().eq('recipe_id', rid);
+    const uniq = [...new Set(ids)];
+    if (uniq.length) { const {error} = await sb.from('recipe_categories').insert(uniq.map(c => ({recipe_id:rid, category_id:c}))); if (error) return fail('Das Speichern der Kategorien', error); }
+    if (!id) { openRec = rid; port = null; }
+    load(); return true;
+  });
+}
+async function delRec(id){
+  if (!confirm('Dieses Rezept wirklich löschen? Eure gekochten Einträge bleiben erhalten.')) return;
+  const {error} = await sb.from('recipes').delete().eq('id', id);
+  if (error) toast('Löschen hat nicht geklappt: ' + error.message); else { openRec = null; load(); }
+}
+function cookedForm(r){
+  sheet('Heute gekocht', `<p class="meta">${esc(r.title)}</p><label for="h-by">Gekocht von</label>
+    <select id="h-by"><option value="zusammen">Zusammen</option><option value="alina">Alina</option><option value="duncan">Duncan</option></select>
+    <label for="h-date">Datum</label><input id="h-date" type="date" value="${todayStr()}">`, async () => {
+    const day = $('h-date').value;
+    if (!day) { toast('Bitte ein Datum wählen.'); return false; }
+    const {data, error} = await sb.from('cooked').insert({name:r.title, cooked_by:$('h-by').value, cooked_on:day, recipe_id:r.id, created_by:me}).select().single();
+    if (error) return fail('Speichern', error);
+    tab = 'koch'; openRec = null; openCook = data.id; window.scrollTo(0, 0); load(); return true;
+  });
+}
+async function toRecipe(id){
+  const c = cooked.find(x => x.id === id); if (!c) return;
+  if (c.recipe_id) { tab = 'rez'; openRec = c.recipe_id; openCook = null; port = null; window.scrollTo(0, 0); render(); return; }
+  const ins = await sb.from('recipes').insert({title:c.name, note:c.note, photos:c.photos.slice(0, 3), created_by:me}).select().single();
+  if (ins.error) { toast('Das Rezept anlegen hat nicht geklappt: ' + ins.error.message); return; }
+  const up = await sb.from('cooked').update({recipe_id:ins.data.id}).eq('id', id);
+  if (up.error) toast('Verknüpfen hat nicht geklappt: ' + up.error.message);
+  tab = 'rez'; openCook = null; openRec = ins.data.id; port = null; window.scrollTo(0, 0);
+  await load(); toast('Rezept angelegt. Ergänze jetzt Zutaten und Schritte.'); recForm(ins.data.id);
+}
+function bindRez(on){
+  on('[data-rec]', el => { openRec = el.dataset.rec; port = null; window.scrollTo(0, 0); render(); });
+  on('[data-rf]', el => { recF = el.dataset.rf; render(); });
+  on('#addrec', () => recForm());
+  on('[data-editrec]', el => recForm(el.dataset.editrec));
+  on('[data-delrec]', el => delRec(el.dataset.delrec));
+  on('[data-port]', el => { const r = recipes.find(x => x.id === openRec); if (r) { port = Math.max(1, (port || r.servings) + +el.dataset.port); render(); } });
+  on('[data-startcook]', el => startCook(el.dataset.startcook));
+  on('[data-hcook]', el => cookedForm(recipes.find(x => x.id === el.dataset.hcook)));
+  on('[data-torec]', el => toRecipe(el.dataset.torec));
+}
+
+/* ---------- Koch-Modus ---------- */
+let wl = null, tick = null, sx = 0;
+const timers = {};
+async function keepAwake(){ try { if ('wakeLock' in navigator) wl = await navigator.wakeLock.request('screen'); } catch (e) { wl = null; } }
+document.addEventListener('visibilitychange', () => { if (cm && document.visibilityState === 'visible') keepAwake(); });
+function beep(){
+  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.connect(a.destination); o.frequency.value = 880; o.start(); setTimeout(() => { o.stop(); a.close(); }, 800); } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+}
+const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+function startCook(id){
+  const r = recipes.find(x => x.id === id); if (!r) return;
+  cm = {r, i:0, port:port || r.servings, got:new Set()};
+  Object.keys(timers).forEach(k => delete timers[k]);
+  keepAwake(); clearInterval(tick); tick = setInterval(tickTimers, 500);
+  const el = $('cookmode');
+  el.ontouchstart = e => { sx = e.touches[0].clientX; };
+  el.ontouchend = e => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 80) ckAct(dx < 0 ? 'next' : 'prev'); };
+  drawCook();
+}
+function endCook(){
+  cm = null; clearInterval(tick);
+  try { if (wl) wl.release(); } catch (e) {}
+  wl = null; $('cookmode').style.display = 'none';
+}
+function drawCook(){
+  const el = $('cookmode'), r = cm.r, i = cm.i, steps = r.steps || [], last = steps.length + 1, f = cm.port / r.servings;
+  let body;
+  if (i === 0) body = `<h2>Zutaten für ${cm.port} Portionen</h2>${(r.ingredients || []).map((g, k) => `<label class="ck"><input type="checkbox" data-got="${k}" ${cm.got.has(k) ? 'checked' : ''}> ${esc(ingText(g, f))}</label>`).join('') || '<p class="meta">Keine Zutaten eingetragen.</p>'}`;
+  else if (i === last) body = `<h2>Fertig! 🎉</h2><p>Guten Appetit, ihr zwei.</p><div class="row"><button class="btn" data-ck="done">Heute gekocht</button></div>`;
+  else { const s = steps[i - 1]; body = `<div class="meta">Schritt ${i} von ${steps.length}</div><p class="stp">${esc(s.text)}</p>${s.timer_seconds ? '<div class="row"><button class="btn" data-ck="timer" id="tbtn"></button></div>' : ''}`; }
+  el.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;margin:0 0 10px"><b>${esc(r.title)}</b><button class="chip" data-ck="exit">✕ Beenden</button></div><div id="tbar"></div>${body}
+    <div class="row" style="position:sticky;bottom:0;padding:12px 0"><button class="btn ghost" data-ck="prev" ${i === 0 ? 'disabled' : ''}>‹ Zurück</button>${i < last ? '<button class="btn" data-ck="next">Weiter ›</button>' : ''}</div>
+    ${'wakeLock' in navigator ? '' : '<p class="meta">Hinweis: Dieses Gerät kann den Bildschirm hier nicht automatisch anlassen.</p>'}`;
+  el.style.display = 'block';
+  el.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => ckAct(b.dataset.ck));
+  el.querySelectorAll('[data-got]').forEach(c => c.onchange = () => { c.checked ? cm.got.add(+c.dataset.got) : cm.got.delete(+c.dataset.got); });
+  tickTimers();
+}
+function ckAct(a){
+  if (!cm) return;
+  const last = (cm.r.steps || []).length + 1;
+  if (a === 'exit') { endCook(); return; }
+  if (a === 'done') { const r = cm.r; endCook(); cookedForm(r); return; }
+  if (a === 'next' && cm.i < last) cm.i++;
+  else if (a === 'prev' && cm.i > 0) cm.i--;
+  else if (a === 'timer') { const s = cm.r.steps[cm.i - 1]; if (timers[cm.i] > 0) delete timers[cm.i]; else timers[cm.i] = Date.now() + s.timer_seconds * 1000; }
+  drawCook();
+}
+function tickTimers(){
+  if (!cm) return;
+  const now = Date.now(), act = [];
+  for (const k in timers) {
+    if (timers[k] > 0 && timers[k] - now <= 0) { timers[k] = -1; beep(); toast('⏱ Timer bei Schritt ' + k + ' ist abgelaufen!'); }
+    else if (timers[k] > 0) act.push([k, timers[k] - now]);
+  }
+  const tb = $('tbtn');
+  if (tb) { const s = cm.r.steps[cm.i - 1], t = timers[cm.i];
+    tb.textContent = t > 0 ? '⏹ ' + mmss(t - now) + ' (stoppen)' : t === -1 ? '✅ Abgelaufen, nochmal starten' : '⏱ ' + mmss(s.timer_seconds * 1000) + ' starten'; }
+  const bar = $('tbar');
+  if (bar) bar.innerHTML = act.filter(([k]) => +k !== cm.i).map(([k, l]) => `<span class="badge">Schritt ${k}: ${mmss(l)}</span>`).join(' ');
 }
 
 /* ---------- Ansichten ---------- */
@@ -422,14 +621,15 @@ function render(){
   if (openId && !s && loaded) openId = null;
   const head = `<div class="top"><img src="logo.svg" alt=""><h1>Zwei Gabeln</h1><button class="chip" id="switch">${esc(NAMES[me])}</button></div>`;
   const kd = tab === 'koch' && openCook && cooked.find(x => x.id === openCook);
-  const body = s ? renderDetail(s) : kd ? renderCook(kd)
+  const rd = tab === 'rez' && openRec && recipes.find(x => x.id === openRec);
+  const body = s ? renderDetail(s) : kd ? renderCook(kd) : rd ? renderRecipe(rd)
     : head + (tab === 'ausw' ? renderAusw()
     : tab === 'heute' ? renderHeute()
     : tab === 'koch' ? renderKoch()
-    : soon('Rezepte', 'Das Rezeptbuch kommt danach.'));
+    : renderRez());
   $('app').innerHTML = body + `<nav>${TABS.map(([k, i, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}"><span>${i}</span>${l}</button>`).join('')}</nav>`;
   const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.onclick = e => fn(el, e));
-  on('[data-tab]', el => { tab = el.dataset.tab; openId = null; openCook = null; render(); });
+  on('[data-tab]', el => { tab = el.dataset.tab; openId = null; openCook = null; openRec = null; render(); });
   on('[data-f]', el => { filter = el.dataset.f; mapPos = null; render(); });
   on('[data-open]', (el, e) => { if (e.target.closest('button')) return; openId = el.dataset.open; window.scrollTo(0, 0); render(); });
   on('[data-test]', el => markTested(el.dataset.test));
@@ -437,13 +637,14 @@ function render(){
   on('[data-del]', el => delSpot(el.dataset.del));
   on('[data-rate]', el => rate(el.dataset.rate));
   on('[data-deldish]', el => delDish(el.dataset.deldish));
-  on('#back', () => { openId = null; openCook = null; render(); });
+  on('#back', () => { openId = null; openCook = null; openRec = null; render(); });
   on('#switch', () => { if (confirm('Person wechseln?')) renderWho(); });
   on('#add', openForm); on('#addcat', () => addCat('spot_rating')); on('#addccat', () => addCat('cooked_rating')); on('#adddish', addDish);
   on('#addcook', addCook); on('[data-delcook]', el => delCook(el.dataset.delcook)); on('[data-view]', el => view(el.dataset.view));
   on('[data-rmphoto]', el => rmPhoto(el.dataset.rmphoto));
   on('[data-cook]', el => { tab = 'koch'; openCook = el.dataset.cook; window.scrollTo(0, 0); render(); });
   document.querySelectorAll('[data-photo]').forEach(i => i.onchange = () => addPhotos(i));
+  bindRez(on);
   on('[data-mode]', el => { mode = el.dataset.mode; render(); }); on('[data-place]', el => editPlace(el.dataset.place));
   const qi = $('q');
   if (qi) qi.oninput = () => { q = qi.value; const at = qi.selectionStart; mapPos = null; render(); const n = $('q'); n.focus(); n.setSelectionRange(at, at); };
