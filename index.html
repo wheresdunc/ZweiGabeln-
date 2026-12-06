@@ -129,8 +129,18 @@ async function load(){
     sb.from('votes').select('*'),
     sb.from('cooked').select('*').order('cooked_on', {ascending:false}).order('created_at', {ascending:false})]);
   const bad = [a, b, c, d, e, f].find(x => x.error);
-  if (bad) { toast('Laden hat nicht geklappt: ' + bad.error.message); return; }
-  spots = a.data; cats = b.data.filter(x => x.scope === 'spot_rating'); ccats = b.data.filter(x => x.scope === 'cooked_rating'); cooked = f.data; ratings = c.data; dishes = d.data; votes = e.data; loaded = true; render();
+  if (bad) {
+    if (restoreCache()) { toast('Offline: Stand vom letzten Mal. Ändern geht erst wieder mit Internet.'); render(); }
+    else toast('Laden hat nicht geklappt: ' + bad.error.message);
+    return;
+  }
+  spots = a.data; cats = b.data.filter(x => x.scope === 'spot_rating'); ccats = b.data.filter(x => x.scope === 'cooked_rating'); cooked = f.data; ratings = c.data; dishes = d.data; votes = e.data; loaded = true; saveCache(); render();
+}
+const CK = 'zg_cache';
+function saveCache(){ try { localStorage.setItem(CK, JSON.stringify({spots, cats, ccats, ratings, dishes, votes, cooked})); } catch (e) {} }
+function restoreCache(){
+  try { const d = JSON.parse(localStorage.getItem(CK) || 'null'); if (!d) return false;
+    ({spots, cats, ccats, ratings, dishes, votes, cooked} = d); loaded = true; return true; } catch (e) { return false; }
 }
 let lt;
 const reload = () => { clearTimeout(lt); lt = setTimeout(load, 150); };
@@ -352,6 +362,7 @@ function renderHeute(){
     <div class="sec">Match! Da wollen wir beide hin</div>
     ${matches.length ? matches.map(spotCard).join('') : '<p class="meta">Noch kein Match. Tippt in der Wunschliste auf „Will ich hin“.</p>'}
     ${fresh.length ? `<div class="sec">Neu getestet – jetzt bewerten!</div>${fresh.map(spotCard).join('')}` : ''}
+    ${(!navigator.standalone && /iphone|ipad/i.test(navigator.userAgent)) ? '<p class="meta">Tipp: In Safari auf Teilen tippen und „Zum Home-Bildschirm“ wählen, dann öffnet sich die App im Vollbild.</p>' : ''}
     ${cooked.length ? `<div class="sec">Zuletzt gekocht</div><div class="grid">${cooked.slice(0, 2).map(polCard).join('')}</div>` : ''}`;
 }
 
@@ -509,6 +520,9 @@ async function delDish(id){
 }
 
 function start(){ render(); load(); if (!start.done) { listen(); start.done = true; } }
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+window.addEventListener('offline', () => toast('Kein Internet. Du siehst den Stand vom letzten Mal.'));
+window.addEventListener('online', () => { if (me) load(); });
 me = getMe();
 if (me === 'duncan' || me === 'alina') start(); else renderWho();
 </script>
