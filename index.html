@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#FAF7F2">
 <link rel="stylesheet" href="design-tokens.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-body)/1.45 var(--font-body)}
@@ -70,6 +71,9 @@ span.st{font-size:18px;min-width:26px;min-height:0;text-align:center}
 .badge.match{background:var(--heart);color:#fff}
 .btn.ghost.on{background:var(--heart-soft);color:var(--heart);border-color:var(--heart)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#map{height:calc(100vh - 270px);min-height:320px;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);z-index:0}
+.pin{width:36px;height:36px;border-radius:50%;background:var(--heart);border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.pin.t{background:var(--bistro)}
 .pol{background:var(--polaroid-bg);padding:8px 8px 12px;border-radius:4px;box-shadow:var(--shadow);transform:rotate(-1.2deg);cursor:pointer}
 .pol:nth-child(even){transform:rotate(1.2deg)}
 .pol img,.pol .ph{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--line)}
@@ -86,6 +90,7 @@ span.st{font-size:18px;min-width:26px;min-height:0;text-align:center}
 <div id="app"></div>
 <div id="toast"></div>
 <dialog id="sheet"></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
 <script>
 const SUPABASE_URL = 'https://vkbyunlufrkpjcvrxtdo.supabase.co';
@@ -95,7 +100,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const TYPES = {restaurant:['🍽️','Restaurant'], cafe:['☕','Café'], bar:['🍸','Bar'], lieferdienst:['🛵','Lieferdienst']};
 const NAMES = {duncan:'Duncan', alina:'Alina'};
 const TABS = [['heute','🏠','Heute'],['ausw','🍽️','Auswärts'],['koch','📸','Selbstgekocht'],['rez','📖','Rezepte']];
-let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], cooked = [], ccats = [], openCook = null, filter = 'all', tab = 'ausw', loaded = false, openId = null;
+let me = null, spots = [], cats = [], ratings = [], dishes = [], votes = [], cooked = [], ccats = [], openCook = null, mode = 'list', map = null, mapPos = null, filter = 'all', tab = 'ausw', loaded = false, openId = null;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -156,6 +161,53 @@ async function rate(spec){
   else if (ex) res = await sb.from('ratings').update({stars, updated_at:new Date().toISOString()}).eq('id', ex.id);
   else res = await sb.from('ratings').insert({[field]:id, category_id:cat, person:me, stars});
   if (res.error) toast('Bewerten hat nicht geklappt: ' + res.error.message); else load();
+}
+
+/* ---------- Karte ---------- */
+async function geocode(q){
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=de&q=' + encodeURIComponent(q));
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j[0] ? {lat:+j[0].lat, lng:+j[0].lon} : null;
+  } catch (e) { return null; }
+}
+const placeQuery = (name, addr, city) => [addr || name, city].filter(Boolean).join(', ');
+const mapsLink = s => 'https://maps.apple.com/?' + (s.lat != null
+  ? `daddr=${s.lat},${s.lng}&q=${encodeURIComponent(s.name)}`
+  : 'q=' + encodeURIComponent([s.name, s.address, s.city].filter(Boolean).join(' ')));
+function drawMap(){
+  const el = $('map'); if (!el) return;
+  if (typeof L === 'undefined') { el.innerHTML = '<div class="empty">Die Karte konnte nicht geladen werden.</div>'; return; }
+  const all = spots.filter(s => filter === 'all' || s.status === filter), list = all.filter(s => s.lat != null && s.lng != null);
+  const miss = all.length - list.length;
+  $('mapnote').textContent = miss ? `${miss} Spot${miss > 1 ? 's' : ''} ohne Pin. Ergänze die Adresse in der Detailansicht.` : '';
+  map = L.map(el).setView([51.16, 10.45], 6);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+  const pts = [];
+  list.forEach(s => {
+    const ico = (TYPES[s.type] || TYPES.restaurant)[0];
+    const m = L.marker([s.lat, s.lng], {icon:L.divIcon({className:'', html:`<div class="pin ${s.status === 'tested' ? 't' : ''}">${ico}</div>`, iconSize:[36, 36], iconAnchor:[18, 18]})}).addTo(map);
+    const box = document.createElement('div'), t = document.createElement('b'), b = document.createElement('button');
+    t.textContent = s.name; b.className = 'btn small'; b.textContent = 'Öffnen'; b.style.cssText = 'display:block;margin-top:6px';
+    b.onclick = () => { openId = s.id; window.scrollTo(0, 0); render(); };
+    box.append(t, b); m.bindPopup(box); pts.push([s.lat, s.lng]);
+  });
+  if (mapPos) map.setView(mapPos.c, mapPos.z); else if (pts.length) map.fitBounds(pts, {padding:[40, 40], maxZoom:15});
+  map.on('moveend', () => { mapPos = {c:map.getCenter(), z:map.getZoom()}; });
+}
+function editPlace(id){
+  const s = spots.find(x => x.id === id); if (!s) return;
+  sheet('Adresse & Pin', `<label for="p-addr">Adresse</label><input id="p-addr" value="${esc(s.address || '')}" autocomplete="off">
+    <label for="p-city">Stadt</label><input id="p-city" value="${esc(s.city || '')}" autocomplete="off">
+    <p class="meta">Der Pin wird über OpenStreetMap gesucht.</p>`, async () => {
+    const address = $('p-addr').value.trim() || null, city = $('p-city').value.trim() || null;
+    const pos = (address || city) ? await geocode(placeQuery(s.name, address, city)) : null;
+    const {error} = await sb.from('spots').update({address, city, lat:pos ? pos.lat : null, lng:pos ? pos.lng : null}).eq('id', id);
+    if (error) return fail('Speichern', error);
+    if ((address || city) && !pos) toast('Die Adresse wurde nicht gefunden. Der Pin fehlt noch.');
+    load(); return true;
+  });
 }
 
 /* ---------- Fotos ---------- */
@@ -292,10 +344,10 @@ function spotCard(s){
 function renderAusw(){
   const f = [['all','Alle'],['wishlist','Wunschliste'],['tested','Getestet']];
   const list = spots.filter(s => filter === 'all' || s.status === filter).sort((a, b) => isMatch(b) - isMatch(a));
-  const body = !loaded ? '<div class="empty">Lädt …</div>'
+  const body = mode === 'map' ? '<div id="map"></div><p class="meta" id="mapnote"></p>' : !loaded ? '<div class="empty">Lädt …</div>'
     : !list.length ? '<div class="empty"><b>Noch nichts hier</b>Tippe auf das Plus und legt euren ersten Spot an.</div>'
     : list.map(spotCard).join('');
-  return `<div class="filters">${f.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>${body}
+  return `<div class="filters"><button class="chip ${mode === 'list' ? 'on' : ''}" data-mode="list">☰ Liste</button><button class="chip ${mode === 'map' ? 'on' : ''}" data-mode="map">🗺️ Karte</button></div><div class="filters">${f.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>${body}
     <button class="fab" id="add" aria-label="Spot hinzufügen">+</button>`;
 }
 function dishHtml(d, dc){
@@ -320,11 +372,12 @@ function renderDetail(s){
        <button class="btn small" id="adddish">+ Gericht</button>`;
   return `<div class="top"><button class="chip" id="back">‹ Zurück</button></div>
     <div class="menu">${top}${inner}</div>
-    <div class="row"><button class="lnk" data-del="${s.id}">Spot löschen</button></div>`;
+    <div class="row"><a class="btn small ghost" href="${esc(mapsLink(s))}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">🧭 Route öffnen</a><button class="btn small ghost" data-place="${s.id}">📍 Adresse & Pin</button><button class="lnk" data-del="${s.id}">Spot löschen</button></div>`;
 }
 const soon = (t, x) => `<div class="empty"><b>${t}</b>${x}</div>`;
 
 function render(){
+  if (map) { map.remove(); map = null; }
   const s = openId && spots.find(x => x.id === openId);
   if (openId && !s && loaded) openId = null;
   const head = `<div class="top"><img src="logo.svg" alt=""><h1>Zwei Gabeln</h1><button class="chip" id="switch">${esc(NAMES[me])}</button></div>`;
@@ -337,7 +390,7 @@ function render(){
   $('app').innerHTML = body + `<nav>${TABS.map(([k, i, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}"><span>${i}</span>${l}</button>`).join('')}</nav>`;
   const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.onclick = e => fn(el, e));
   on('[data-tab]', el => { tab = el.dataset.tab; openId = null; openCook = null; render(); });
-  on('[data-f]', el => { filter = el.dataset.f; render(); });
+  on('[data-f]', el => { filter = el.dataset.f; mapPos = null; render(); });
   on('[data-open]', (el, e) => { if (e.target.closest('button')) return; openId = el.dataset.open; window.scrollTo(0, 0); render(); });
   on('[data-test]', el => markTested(el.dataset.test));
   on('[data-vote]', el => vote(el.dataset.vote)); on('#surprise', surprise);
@@ -351,6 +404,8 @@ function render(){
   on('[data-rmphoto]', el => rmPhoto(el.dataset.rmphoto));
   on('[data-cook]', el => { tab = 'koch'; openCook = el.dataset.cook; window.scrollTo(0, 0); render(); });
   document.querySelectorAll('[data-photo]').forEach(i => i.onchange = () => addPhotos(i));
+  on('[data-mode]', el => { mode = el.dataset.mode; render(); }); on('[data-place]', el => editPlace(el.dataset.place));
+  if (tab === 'ausw' && mode === 'map' && !s) drawMap();
 }
 
 /* ---------- Formulare ---------- */
@@ -371,10 +426,12 @@ function openForm(){
   async () => {
     const name = $('f-name').value.trim();
     if (!name) { toast('Bitte einen Namen eingeben.'); return false; }
-    const status = $('f-status').value;
-    const {error} = await sb.from('spots').insert({name, type:$('f-type').value, address:$('f-addr').value.trim() || null,
-      city:$('f-city').value.trim() || null, status, created_by:me, tested_at: status === 'tested' ? new Date().toISOString() : null});
+    const status = $('f-status').value, address = $('f-addr').value.trim() || null, city = $('f-city').value.trim() || null;
+    const pos = (address || city) ? await geocode(placeQuery(name, address, city)) : null;
+    const {error} = await sb.from('spots').insert({name, type:$('f-type').value, address, city, lat:pos ? pos.lat : null, lng:pos ? pos.lng : null,
+      status, created_by:me, tested_at: status === 'tested' ? new Date().toISOString() : null});
     if (error) return fail('Speichern', error);
+    if ((address || city) && !pos) toast('Gespeichert, aber die Adresse wurde nicht gefunden. Der Pin fehlt noch.');
     load(); return true;
   });
 }
