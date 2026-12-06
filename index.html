@@ -44,7 +44,7 @@ nav button{flex:1;border:0;background:none;min-height:var(--tap);font-size:11px;
 nav button span{font-size:22px}
 nav button.on{color:var(--heart);font-weight:700}
 dialog{border:0;border-radius:var(--radius) var(--radius) 0 0;padding:20px 18px calc(var(--safe-bottom) + 20px);width:100%;max-width:520px;margin:auto auto 0;background:var(--surface);color:var(--ink)}
-dialog::backdrop{background:rgba(58,47,54,.45)}
+dialog::backdrop{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 label{display:block;font-size:var(--fs-small);color:var(--muted);margin:12px 0 4px}
 input,select{width:100%;min-height:var(--tap);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 12px;background:var(--bg)}
 .who{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
@@ -110,6 +110,22 @@ textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:
 #cookmode h2{font-size:2rem;color:var(--kitchen)}
 .ck{display:flex;gap:14px;align-items:center;margin:14px 0;font-size:var(--fs-kitchen);color:var(--ink)}.ck input{width:30px;height:30px;min-height:0}
 .stp{font-size:1.7rem;line-height:1.4;margin:16px 0 24px}
+dialog[open]{animation:sheetUp .28s ease-out}
+@keyframes sheetUp{from{transform:translateY(48px);opacity:0}to{transform:none;opacity:1}}
+dialog::before{content:'';display:block;width:42px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}
+@media (prefers-reduced-motion:reduce){dialog[open]{animation:none}}
+/* Rezept-Karteikarte */
+.rcard{background:var(--surface);border:1px solid var(--kitchen);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;display:grid;gap:14px}
+.rhead{padding-bottom:14px;border-bottom:1px dashed var(--line)}
+.rbox{background:var(--kitchen-bg);border:1px solid var(--line);border-radius:var(--radius-sm);padding:14px}
+.rbox h3{margin:0 0 10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rbox .stepper{margin-left:0}
+.rsteps{list-style:none;padding:0!important;counter-reset:s}
+.rsteps li{counter-increment:s;display:flex;gap:12px;align-items:flex-start;margin:12px 0}
+.rsteps li::before{content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:var(--kitchen);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:.9rem}
+.hist{cursor:pointer;margin:6px 0}
+label.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:0;cursor:pointer}
+.thumbs{align-items:center}
 </style>
 </head>
 <body>
@@ -289,7 +305,7 @@ function shrink(file){
   });
 }
 const rowOf = (t, id) => ({dishes, cooked, recipes})[t].find(x => x.id === id);
-const thumbs = (t, row) => `<div class="thumbs">${row.photos.map((u, i) => `<div class="th"><img src="${esc(u)}" alt="" loading="lazy" data-view="${esc(u)}"><button data-rmphoto="${t}|${row.id}|${i}" aria-label="Foto löschen">×</button></div>`).join('')}${row.photos.length < maxPhotos(t) ? `<label class="btn small ghost">📷 Foto<input type="file" accept="image/*" multiple hidden data-photo="${t}|${row.id}"></label>` : ''}</div>`;
+const thumbs = (t, row) => `<div class="thumbs">${row.photos.map((u, i) => `<div class="th"><img src="${esc(u)}" alt="" loading="lazy" data-view="${esc(u)}"><button data-rmphoto="${t}|${row.id}|${i}" aria-label="Foto löschen">×</button></div>`).join('')}${row.photos.length < maxPhotos(t) ? `<label class="btn small ghost"><span aria-hidden="true">📷</span><span>Foto hinzufügen</span><input type="file" accept="image/*" multiple hidden data-photo="${t}|${row.id}"></label>` : ''}</div>`;
 function view(url){
   $('sheet').innerHTML = `<img src="${esc(url)}" alt="" style="width:100%;border-radius:12px"><div class="row"><button class="btn ghost" id="s-cancel">Schließen</button></div>`;
   openSheet(); $('s-cancel').onclick = () => $('sheet').close();
@@ -396,18 +412,24 @@ function renderRez(){
 }
 function renderRecipe(r){
   const p = port || r.servings, f = p / r.servings, hist = recCooked(r), by = {duncan:'Duncan', alina:'Alina', zusammen:'Zusammen'};
-  return `<div class="top"><button class="chip" id="back">‹ Zurück</button></div><div class="rdet">
-    <h2>${esc(r.title)}</h2>
-    <div class="meta">${r.prep_minutes ? '⏱ ' + r.prep_minutes + ' Min' : ''}${r.source_url ? ` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Quelle</a>` : ''}</div>
-    <div>${catBadges(r)}</div><p class="sc">${statLine(r)}</p>${thumbs('recipes', r)}
-    <div class="row"><button class="btn" data-startcook="${r.id}">👩‍🍳 Koch-Modus</button><button class="btn ghost" data-hcook="${r.id}">Heute gekocht</button></div>
-    <h3>Zutaten <span class="stepper"><button data-port="-1" aria-label="Weniger Portionen">−</button>${p} Portionen<button data-port="1" aria-label="Mehr Portionen">+</button></span></h3>
-    ${(r.ingredients || []).length ? `<ul>${r.ingredients.map(g => `<li>${esc(ingText(g, f))}</li>`).join('')}</ul>` : '<p class="meta">Noch keine Zutaten. Tippe auf Bearbeiten.</p>'}
-    <h3>Zubereitung</h3>
-    ${(r.steps || []).length ? `<ol>${r.steps.map(s => `<li>${esc(s.text)}${s.timer_seconds ? ` <span class="badge">⏱ ${nf(s.timer_seconds / 60)} Min</span>` : ''}</li>`).join('')}</ol>` : '<p class="meta">Noch keine Schritte.</p>'}
-    ${r.note ? `<p>${esc(r.note)}</p>` : ''}
-    ${hist.length ? `<h3>Schon gekocht</h3>${hist.map(c => `<div class="meta" data-cook="${c.id}" style="cursor:pointer;margin:6px 0">${new Date(c.cooked_on + 'T12:00:00').toLocaleDateString('de-DE')} · ${by[c.cooked_by]} · ❤ ${fmt(avg(RT('cooked_id', c.id)))} ›</div>`).join('')}` : ''}
-    <div class="row"><button class="btn small ghost" data-editrec="${r.id}">✏️ Bearbeiten</button><button class="lnk" data-delrec="${r.id}">Rezept löschen</button></div></div>`;
+  const ings = r.ingredients || [], steps = r.steps || [];
+  return `<div class="top"><button class="chip" id="back">‹ Zurück</button></div>
+  <div class="rcard rdet">
+    <div class="rhead">
+      <h2>${esc(r.title)}</h2>
+      <div class="meta">${r.prep_minutes ? '⏱ ' + r.prep_minutes + ' Min' : ''}${r.prep_minutes && r.source_url ? ' · ' : ''}${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">Quelle</a>` : ''}</div>
+      <div>${catBadges(r)}</div><p class="sc">${statLine(r)}</p>
+      ${hist.slice(0, 3).map(c => `<div class="meta hist" data-cook="${c.id}">${new Date(c.cooked_on + 'T12:00:00').toLocaleDateString('de-DE')} · ${by[c.cooked_by]} · ❤ ${fmt(avg(RT('cooked_id', c.id)))} ›</div>`).join('')}${hist.length > 3 ? `<div class="meta">… und ${hist.length - 3} weitere</div>` : ''}
+      ${thumbs('recipes', r)}
+      <div class="row"><button class="btn" data-startcook="${r.id}">👩‍🍳 Koch-Modus</button><button class="btn ghost" data-hcook="${r.id}">Heute gekocht</button></div>
+    </div>
+    <div class="rbox"><h3>Zutaten <span class="stepper"><button data-port="-1" aria-label="Weniger Portionen">−</button>${p} Portionen<button data-port="1" aria-label="Mehr Portionen">+</button></span></h3>
+      ${ings.length ? `<ul>${ings.map(g => `<li>${esc(ingText(g, f))}</li>`).join('')}</ul>` : '<p class="meta" style="margin:0">Noch keine Zutaten. Tippe auf Bearbeiten.</p>'}</div>
+    <div class="rbox"><h3>Zubereitung</h3>
+      ${steps.length ? `<ol class="rsteps">${steps.map(s => `<li><span>${esc(s.text)}${s.timer_seconds ? ` <span class="badge">⏱ ${nf(s.timer_seconds / 60)} Min</span>` : ''}</span></li>`).join('')}</ol>` : '<p class="meta" style="margin:0">Noch keine Schritte.</p>'}</div>
+    ${r.note ? `<div class="rbox"><h3>Notiz</h3><p style="margin:0">${esc(r.note)}</p></div>` : ''}
+  </div>
+  <div class="row"><button class="btn small ghost" data-editrec="${r.id}">✏️ Bearbeiten</button><button class="lnk" data-delrec="${r.id}">Rezept löschen</button></div>`;
 }
 function recForm(id){
   const r = id ? recipes.find(x => x.id === id) : null, sel = new Set(r ? rlinks.filter(l => l.recipe_id === id).map(l => l.category_id) : []);
